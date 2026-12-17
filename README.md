@@ -2,13 +2,14 @@
 
 <h1>LocationSpoofer</h1>
 
-<p>基于 KernelSU + LSPosed 的 Android 系统级虚拟定位与无线环境模拟框架</p>
+<p>Android 系统级虚拟定位与无线环境模拟 —— 支持 Root + LSPosed 全功能模式，也支持免root运行</p>
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-green.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0%2B-purple.svg)](https://kotlinlang.org)
 [![KernelSU](https://img.shields.io/badge/Root-KernelSU-orange.svg)](https://kernelsu.org)
 [![LSPosed](https://img.shields.io/badge/LSPosed-API%20101%2B-purple.svg)](https://github.com/LSPosed/LSPosed)
+[![Rootless](https://img.shields.io/badge/Root-optional-brightgreen.svg)](#三种运行模式)
 
 [简体中文](README.md) | [English](README_EN.md)
 
@@ -32,6 +33,20 @@
 * 对连续坐标序列做 FFT / 离散度分析
 
 本项目通过 **KernelSU / APatch / Magisk** 获取 Root 权限，配合 **LSPosed（libxposed API 101+）** 在 Zygote 阶段注入目标进程，拦截位置、卫星、基站、Wi-Fi、蓝牙、传感器相关 API，返回彼此自洽的模拟数据；同时提供路线规划、运动拟真、环境数据采集等完整工具链。
+
+没有 Root 的手机也可以运行：免root模式改用 Android 系统的「模拟位置信息应用」机制注入定位（可选 Shizuku 自动授权），支持定点、路线、摇杆与校园跑模式，只是不支持传感器与环境伪装。
+
+### 三种运行模式
+
+| 模式 | 需要什么 | 能力 |
+|---|---|---|
+| ① Root + LSPosed | Root（KernelSU / APatch / Magisk）+ LSPosed | **全功能**：系统级 Hook 定位，连同计步/传感器、Wi-Fi / 基站 / 蓝牙环境一起伪装 |
+| ② 免root · 系统模拟位置 | 无需 Root；在系统「开发者选项 → 选择模拟位置信息应用」中选中本应用 | 定点 / 路线 / 摇杆 / 校园跑定位注入；**不支持**传感器与环境伪装 |
+| ③ 免root · Shizuku 辅助 | 无需 Root；安装并激活 Shizuku 并授权本应用 | 在 ② 的基础上自动开启模拟位置权限（`appops allow`），开始模拟时可强停目标应用 |
+
+默认按「自动」判定：LSPosed 已激活 → Root 模式；否则 → 免root模式。可在「信息 → 运行模式」中查看状态，或切换为强制 Root / 强制免root。
+
+首次启动时如果所选模式的权限尚未就绪，会进入**三模式引导页**：三张卡片分别给出当前状态、编号步骤和跳转按钮（打开 LSPosed 管理器 / 开发者选项 / Shizuku）；**权限未授予前不会放行进入主界面**。
 
 ---
 
@@ -123,6 +138,7 @@
 | Hook 状态页 | 实时显示各组件是否挂载成功 |
 | 诊断工具 | Root 状态、框架连接、配置来源核对 |
 | 数据备份 | 一键导出 / 合并导入 |
+| 版本与仓库信息 | 显示当前软件版本号；展示 GitHub 仓库最新版本号与最近更新时间，点击直达仓库 |
 
 ---
 
@@ -148,8 +164,11 @@ App 与 Hook 之间通过 libxposed 远程配置通道传递 JSON：`ConfigManag
 ## 环境要求
 
 * **系统**：Android 8.0 (API 26) 及以上
-* **Root**：KernelSU / APatch / Magisk
-* **框架**：LSPosed（API 101+）或兼容 libxposed API 101+ 的框架
+* **运行模式**（任选其一，见[三种运行模式](#三种运行模式)）：
+  * Root 全功能：KernelSU / APatch / Magisk + LSPosed（API 101+）或兼容 libxposed API 101+ 的框架
+  * 免root · 系统模拟位置：无需 Root，在开发者选项中选择本应用为模拟位置信息应用
+  * 免root · Shizuku：无需 Root，安装并激活 [Shizuku](https://shizuku.rikka.app/) 并授权本应用
+* 免root模式仅注入定位，精度与真实度不如 Root 模式，且定位会被系统标记为模拟位置（`isMock`）
 
 ---
 
@@ -159,7 +178,7 @@ App 与 Hook 之间通过 libxposed 远程配置通道传递 JSON：`ConfigManag
 
 ```bash
 git clone https://github.com/liing6666/Simulated-Positioning-Motion.git
-cd LocationSpoofer
+cd Simulated-Positioning-Motion
 
 # 配置 SDK 路径（或使用 ANDROID_HOME 环境变量）
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
@@ -179,10 +198,22 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
 ## 使用
 
+### Root 模式（全功能）
+
 1. 在 Root 管理器中授予本应用 Root 权限。
 2. 在 LSPosed 管理器中启用模块，勾选需要模拟的目标应用。
 3. 强制停止目标应用（或重启设备）使其加载 Hook。
 4. 打开应用选择位置或规划路线，配置参数后开始模拟。
+
+### 免root模式
+
+1. 首次启动会进入三模式引导页，任选一种免root方式完成授权：
+   * 系统模拟位置：点「打开开发者选项」，在「选择模拟位置信息应用」中选择本应用；
+   * Shizuku 辅助：安装并启动 Shizuku，回到本应用点「申请 Shizuku 授权」。
+2. 卡片状态变为「已授权」后，点「以此模式进入」。
+3. 选择位置或规划路线，配置参数后开始模拟。
+
+未取得权限时应用会停留在引导页，不会进入主界面。授权后可在「信息 → 运行模式」中查看状态或切换模式偏好。
 
 ### 路线模拟推荐流程
 
@@ -221,6 +252,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 * 全局方案（Hook 系统服务）依赖各厂商内部实现，适配情况见 `ADAPTATION_PROGRESS.md`。
 * 部分地图 / 定位服务的行为可能随其 SDK 更新而变化。
 * 少数应用直接读取 Native 层 GNSS 数据，Java 层 Hook 无法覆盖。
+* 免root模式只模拟 GPS 定位，且系统会把定位标记为模拟位置（`isMock`）；计步 / 传感器、Wi-Fi、基站、蓝牙伪装仅在 Root + LSPosed 模式可用。
 * 在中文目录下构建时，单元测试可能因 Gradle 路径处理而失败，请使用英文路径。
 
 ---
@@ -236,6 +268,27 @@ Root 授权与系统级 Hook 可能影响系统稳定性与应用兼容性，建
 ---
 
 ## 版本更新
+
+### 3.2.0
+
+**新增**
+- 三种运行模式：Root + LSPosed（全功能）、免root · 系统模拟位置、免root · Shizuku 辅助
+- 三模式引导页：三张卡片展示各模式状态、编号步骤与跳转按钮（打开 LSPosed 管理器 / 开发者选项 / Shizuku）；权限未授予前不允许进入主界面
+- 运行模式偏好：自动（LSPosed 激活用 Root，否则免root）/ 强制 Root / 强制免root，可在「信息 → 运行模式」切换；模拟进行中禁止切换
+- Shizuku 集成：自动执行 `appops set android:mock_location allow`，开始模拟时可强停目标应用
+- 信息页显示当前软件版本号，以及仓库最新版本号与最近更新时间
+- 免root模式复用 core-geo 统一运动引擎，支持定点、路线、摇杆与校园跑模式
+
+**改进**
+- 应用内 GitHub 地址统一为 `liing6666/Simulated-Positioning-Motion`
+- 校园跑模式闭环、小抖动与随机起点算法整理进 core-geo，Root / 免root共用同一套运动计算
+- 中 / 英 / 阿三语文案补全
+
+**移除**
+- 移除「检查更新 / 下载安装包 / 启动更新弹窗」模块；仓库不提供预编译 APK，信息页只展示仓库动态
+
+**限制（免root）**
+- 仅注入定位，不支持计步 / 传感器、Wi-Fi、基站、蓝牙伪装；定位会被系统标记为模拟位置（`isMock`）
 
 ### 3.0.9
 

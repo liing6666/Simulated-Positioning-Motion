@@ -2,13 +2,14 @@
 
 <h1>LocationSpoofer</h1>
 
-<p>System-level Android location and wireless-environment simulation built on KernelSU + LSPosed</p>
+<p>System-level Android location and wireless-environment simulation — full-featured with Root + LSPosed, or rootless</p>
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-green.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0%2B-purple.svg)](https://kotlinlang.org)
 [![KernelSU](https://img.shields.io/badge/Root-KernelSU-orange.svg)](https://kernelsu.org)
 [![LSPosed](https://img.shields.io/badge/LSPosed-API%20101%2B-purple.svg)](https://github.com/LSPosed/LSPosed)
+[![Rootless](https://img.shields.io/badge/Root-optional-brightgreen.svg)](#three-run-modes)
 
 [简体中文](README.md) | [English](README_EN.md)
 
@@ -32,6 +33,20 @@ Modern Android risk-control and anti-cheat systems no longer rely solely on the 
 * FFT / dispersion analysis over consecutive coordinate samples
 
 This project obtains root via **KernelSU / APatch / Magisk** and uses **LSPosed (libxposed API 101+)** to inject into target processes at the Zygote stage. It intercepts location, satellite, cell, Wi-Fi, Bluetooth and sensor APIs and returns mutually consistent simulated data, alongside a complete toolchain for route planning, motion realism and environment collection.
+
+Devices without root are supported too: rootless mode injects locations through the Android system mock-location app mechanism (optionally auto-granted by Shizuku), covering fixed, route, joystick and campus-run modes — without sensor or environment spoofing.
+
+### Three run modes
+
+| Mode | Requires | Capability |
+|---|---|---|
+| ① Root + LSPosed | Root (KernelSU / APatch / Magisk) + LSPosed | **Full feature set**: system-level location hooks plus step/sensor, Wi-Fi, cell and Bluetooth spoofing |
+| ② Rootless · System mock location | No Root; select this app under Developer options → Select mock location app | Fixed, route, joystick and campus-run location injection; **no** sensor or environment spoofing |
+| ③ Rootless · Shizuku assisted | No Root; install, start and authorize Shizuku for this app | Mode ② plus automatic mock location permission (`appops allow`) and force-stopping target apps on start |
+
+Mode selection is automatic by default: LSPosed active → root mode; otherwise → rootless. You can view the state or force Root / Rootless under Info → Run Mode.
+
+On first launch, if the permission for the chosen mode is not ready, a **three-mode guide page** appears: three cards show each mode's status, numbered steps and action buttons (open LSPosed Manager / Developer options / Shizuku). **The main UI stays locked until the permission is granted.**
 
 ---
 
@@ -123,6 +138,7 @@ This project obtains root via **KernelSU / APatch / Magisk** and uses **LSPosed 
 | Hook status page | Live view of whether each component is installed |
 | Diagnostics | Root state, framework connection, config source |
 | Data backup | One-tap export and merged import |
+| Version and repo info | Current app version; latest repository version and last update time, tapping opens the GitHub repo |
 
 ---
 
@@ -148,8 +164,11 @@ App and hooks communicate over the libxposed remote config channel: `ConfigManag
 ## Requirements
 
 * **OS**: Android 8.0 (API 26) or newer
-* **Root**: KernelSU / APatch / Magisk
-* **Framework**: LSPosed (API 101+) or any framework compatible with libxposed API 101+
+* **Run mode** (pick one, see [Three run modes](#three-run-modes)):
+  * Root full-featured: KernelSU / APatch / Magisk + LSPosed (API 101+) or any framework compatible with libxposed API 101+
+  * Rootless · System mock location: no Root; select this app as the mock location app in Developer options
+  * Rootless · Shizuku: no Root; install, start and authorize [Shizuku](https://shizuku.rikka.app/) for this app
+* Rootless mode only injects locations; accuracy and realism are below root mode, and locations are flagged as mock (`isMock`) by the system
 
 ---
 
@@ -159,7 +178,7 @@ Requires **JDK 17** and the **Android SDK** (see `app/build.gradle.kts` for comp
 
 ```bash
 git clone https://github.com/liing6666/Simulated-Positioning-Motion.git
-cd LocationSpoofer
+cd Simulated-Positioning-Motion
 
 # Point at your SDK (or use ANDROID_HOME)
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
@@ -178,10 +197,22 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
 ## Usage
 
+### Root mode (full feature set)
+
 1. Grant root to this app in your root manager.
 2. Enable the module in LSPosed and select the target apps.
 3. Force-stop the target apps (or reboot) so they load the hooks.
 4. Open the app, choose a location or plan a route, configure and start.
+
+### Rootless mode
+
+1. On first launch a three-mode guide page appears; complete authorization for either rootless path:
+   * System mock location: tap "Open Developer options" and select this app under "Select mock location app";
+   * Shizuku: install and start Shizuku, then tap "Request Shizuku permission" here.
+2. Once the card shows "Granted", tap "Enter in this mode".
+3. Choose a location or plan a route, configure and start.
+
+Without the permission the app stays on the guide page and does not enter the main UI. After authorizing, check the state or switch the mode preference under Info → Run Mode.
 
 ### Recommended route workflow
 
@@ -220,6 +251,7 @@ These values are snapshotted when a session starts; changes take effect the next
 * Global mode depends on vendor internals; see `ADAPTATION_PROGRESS.md` for status.
 * Map and location service behaviour may change with SDK updates.
 * A few apps read GNSS data at the native layer, which Java-level hooks cannot cover.
+* Rootless mode only simulates GPS; locations are flagged as mock (`isMock`) by the system. Step/sensor, Wi-Fi, cell and Bluetooth spoofing require Root + LSPosed.
 * Unit tests may fail under non-ASCII project paths due to Gradle path handling; use an ASCII path.
 
 ---
@@ -235,6 +267,27 @@ Root access and system-level hooks may affect system stability and app compatibi
 ---
 
 ## Changelog
+
+### 3.2.0
+
+**Added**
+- Three run modes: Root + LSPosed (full feature set), Rootless · System mock location, Rootless · Shizuku assisted
+- Three-mode guide page: three cards with each mode's status, numbered steps and action buttons (open LSPosed Manager / Developer options / Shizuku); the main UI is locked until the required permission is granted
+- Run mode preference: Auto (Root when LSPosed is active, otherwise rootless) / Force Root / Force Rootless, switchable under Info → Run Mode; switching is blocked while spoofing
+- Shizuku integration: automatically runs `appops set android:mock_location allow` and can force-stop target apps on start
+- Info page now shows the current app version, the latest repository version and the last update time
+- Rootless mode reuses the shared core-geo motion engine for fixed, route, joystick and campus-run modes
+
+**Improved**
+- All in-app GitHub links now point to `liing6666/Simulated-Positioning-Motion`
+- Campus-run closed loop, micro-jitter and random start moved into core-geo and shared by root and rootless modes
+- Completed Chinese / English / Arabic strings
+
+**Removed**
+- Removed the update-check / APK download / startup update dialog modules; the repository ships no prebuilt APK, the info page only shows repository activity
+
+**Limitations (rootless)**
+- Location only; no step/sensor, Wi-Fi, cell or Bluetooth spoofing. Locations are flagged as mock (`isMock`)
 
 ### 3.0.9
 
