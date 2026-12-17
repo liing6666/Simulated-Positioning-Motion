@@ -57,6 +57,11 @@ internal fun MainViewModel.initialize() {
             else -> null
         }
 
+        // 初始化时同步取一次运行模式权限状态，避免 isInitializing=false 后因状态未加载而误闪引导页
+        val appCtx = context.applicationContext
+        val shizukuState = com.vincenthzr.locationspoofer.utils.ShizukuBridge.state(appCtx)
+        val mockAllowed = com.vincenthzr.locationspoofer.utils.MockLocationSupport.isMockLocationAllowed(appCtx)
+
         _uiState.update {
             val pref = settingsRepository.runModePreference
             val effectiveNoRoot = RunModePreference.resolveNoRoot(
@@ -74,6 +79,10 @@ internal fun MainViewModel.initialize() {
                 isNoRootMode = effectiveNoRoot,
                 runModePreference = pref,
                 isSpoofingActive = settingsRepository.isSpoofingActive,
+                isShizukuInstalled = shizukuState.installed,
+                isShizukuAvailable = shizukuState.binderAlive,
+                isShizukuPermissionGranted = shizukuState.permissionGranted,
+                isMockLocationAllowed = mockAllowed,
                 latitudeInput = restoredPosition?.first ?: it.latitudeInput,
                 longitudeInput = restoredPosition?.second ?: it.longitudeInput,
                 routePlanStage = RoutePlanStage.IDLE,
@@ -671,14 +680,42 @@ fun MainViewModel.refreshRuntimeModeState() {
 }
 
 /**
- * 引导页点“以此模式进入”：本次会话按免root模式运行（即使设备有 Root 且 LSPosed 未激活）。
+ * 引导页点“以此模式进入”：先确认免root模式权限已就绪（系统模拟位置权限已授予，或 Shizuku 已授权可自动授予）。
+ * 权限未就绪时不允许进入软件，只弹提示；就绪后本次会话按免root模式运行。
  */
 fun MainViewModel.enterNoRootModeFromGuide() {
-    if (!settingsRepository.isSpoofingActive) {
-        settingsRepository.noRootMode = true
+    viewModelScope.launch {
+        val appCtx = context.applicationContext
+        val ready = withContext(Dispatchers.IO) {
+            com.vincenthzr.locationspoofer.utils.NoRootModeSupport.prepareForStart(appCtx)
+        }
+        val shizukuState = withContext(Dispatchers.IO) {
+            com.vincenthzr.locationspoofer.utils.ShizukuBridge.state(appCtx)
+        }
+        val mockAllowed = withContext(Dispatchers.IO) {
+            com.vincenthzr.locationspoofer.utils.MockLocationSupport.isMockLocationAllowed(appCtx)
+        }
+        _uiState.update {
+            it.copy(
+                isShizukuInstalled = shizukuState.installed,
+                isShizukuAvailable = shizukuState.binderAlive,
+                isShizukuPermissionGranted = shizukuState.permissionGranted,
+                isMockLocationAllowed = mockAllowed
+            )
+        }
+        if (!ready) {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.mode_guide_permission_required),
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            return@launch
+        }
+        if (!settingsRepository.isSpoofingActive) {
+            settingsRepository.noRootMode = true
+        }
+        _uiState.update { it.copy(isGuideBypassed = true, isNoRootMode = true) }
     }
-    _uiState.update { it.copy(isGuideBypassed = true, isNoRootMode = true) }
-    refreshRuntimeModeState()
 }
 
 /**

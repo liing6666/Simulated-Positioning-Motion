@@ -517,4 +517,8 @@
     <string name="run_mode_switch_blocked_spoofing">أوقف المحاكاة قبل تبديل الأوضاع</string>
     <string name="repo_update_version_format">أحدث إصدار: %1$s</string>
     <string name="app_version_format">الإصدار %1$s</string>
+    <string name="mode_guide_title_noroot">يلزم وضع بدون root</string>
+    <string name="mode_guide_subtitle_noroot">لم يتم اكتشاف Root على هذا الجهاز. أكمل تصريح أحد الأوضاع بدون root أدناه قبل الدخول إلى التطبيق:</string>
+    <string name="mode_guide_permission_required">لم يتم منح إذن محاكاة الموقع بعد. اختر هذا التطبيق من خيارات المطور ثم اختيار تطبيق محاكاة الموقع، أو صرّح Shizuku أولًا.</string>
+    <string name="mode_guide_permission_hint">أكمل التصريح أعلاه قبل الدخول</string>
 </resources>

@@ -50,6 +50,8 @@ fun ModeGuideScreen(
     onEnterNoRoot: () -> Unit
 ) {
     val textSecondary = AppColors.textSecondary(isDark)
+    // 免root模式权限是否已就绪：未就绪时不允许进入软件（点“以此模式进入”只会提示去授权）
+    val canEnterNoRoot = uiState.isNoRootPermissionReady
 
     Box(
         modifier = Modifier
@@ -87,14 +89,20 @@ fun ModeGuideScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.lsposed_not_active),
+                    text = stringResource(
+                        if (uiState.hasRootAccess) R.string.lsposed_not_active
+                        else R.string.mode_guide_title_noroot
+                    ),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = stringResource(R.string.mode_guide_subtitle),
+                    text = stringResource(
+                        if (uiState.hasRootAccess) R.string.mode_guide_subtitle
+                        else R.string.mode_guide_subtitle_noroot
+                    ),
                     color = textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
@@ -102,32 +110,34 @@ fun ModeGuideScreen(
                 )
             }
 
-            // 卡片 1：Root + LSPosed
-            ModeGuideCard(
-                isDark = isDark,
-                icon = Icons.Rounded.Extension,
-                iconTint = AccentBlue,
-                title = stringResource(R.string.run_mode_root),
-                status = stringResource(
-                    if (uiState.isLSPosedActive) R.string.lsposed_active
-                    else R.string.lsposed_inactive
-                ),
-                statusColor = if (uiState.isLSPosedActive) AccentGreen else AccentOrange,
-                steps = stringResource(R.string.mode_guide_lsposed_steps)
-            ) {
-                Button(
-                    onClick = { viewModel.openLsposedManager() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+            // 卡片 1：Root + LSPosed（设备无 Root 时不展示）
+            if (uiState.hasRootAccess) {
+                ModeGuideCard(
+                    isDark = isDark,
+                    icon = Icons.Rounded.Extension,
+                    iconTint = AccentBlue,
+                    title = stringResource(R.string.run_mode_root),
+                    status = stringResource(
+                        if (uiState.isLSPosedActive) R.string.lsposed_active
+                        else R.string.lsposed_inactive
+                    ),
+                    statusColor = if (uiState.isLSPosedActive) AccentGreen else AccentOrange,
+                    steps = stringResource(R.string.mode_guide_lsposed_steps)
                 ) {
-                    Text(
-                        text = stringResource(R.string.mode_guide_open_lsposed),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Button(
+                        onClick = { viewModel.openLsposedManager() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mode_guide_open_lsposed),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
@@ -147,7 +157,8 @@ fun ModeGuideScreen(
                     false -> AccentOrange
                     null -> textSecondary
                 },
-                steps = stringResource(R.string.mode_guide_mock_steps)
+                steps = stringResource(R.string.mode_guide_mock_steps),
+                warning = if (canEnterNoRoot) null else stringResource(R.string.mode_guide_permission_hint)
             ) {
                 OutlinedButton(
                     onClick = { viewModel.openDeveloperOptions() },
@@ -168,7 +179,10 @@ fun ModeGuideScreen(
                         .weight(1f)
                         .height(40.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (canEnterNoRoot) AccentGreen
+                        else AccentGreen.copy(alpha = 0.35f)
+                    )
                 ) {
                     Text(
                         text = stringResource(R.string.mode_guide_enter_noroot),
@@ -190,8 +204,9 @@ fun ModeGuideScreen(
                     uiState.isShizukuPermissionGranted -> stringResource(R.string.run_mode_shizuku_granted)
                     else -> stringResource(R.string.run_mode_shizuku_not_granted)
                 },
-                statusColor = if (uiState.isShizukuReady) AccentGreen else textSecondary,
-                steps = stringResource(R.string.mode_guide_shizuku_steps)
+                statusColor = if (uiState.isShizukuAuthorized) AccentGreen else textSecondary,
+                steps = stringResource(R.string.mode_guide_shizuku_steps),
+                warning = if (canEnterNoRoot) null else stringResource(R.string.mode_guide_permission_hint)
             ) {
                 when {
                     uiState.isShizukuInstalled && !uiState.isShizukuAvailable -> {
@@ -231,7 +246,10 @@ fun ModeGuideScreen(
                         .weight(1f)
                         .height(40.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (canEnterNoRoot) AccentGreen
+                        else AccentGreen.copy(alpha = 0.35f)
+                    )
                 ) {
                     Text(
                         text = stringResource(R.string.mode_guide_enter_noroot),
@@ -275,6 +293,7 @@ private fun ModeGuideCard(
     status: String,
     statusColor: Color,
     steps: String,
+    warning: String? = null,
     actions: @Composable RowScope.() -> Unit
 ) {
     val textSecondary = AppColors.textSecondary(isDark)
@@ -324,6 +343,14 @@ private fun ModeGuideCard(
                 lineHeight = 19.sp,
                 color = textSecondary
             )
+            if (warning != null) {
+                Text(
+                    text = warning,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                    color = AccentOrange
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

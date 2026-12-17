@@ -228,18 +228,29 @@ fun MainScreen(
     when {
         uiState.isInitializing -> InitializingScreen(isDark)
         !uiState.isLanguageSet -> LanguageSelectionScreen(viewModel)
-        // 有 Root 但 LSPosed 未激活：展示三模式引导页（可查看开启教程，也可按免root模式直接进入）
+        // 有 Root 但 LSPosed 未激活：展示三模式引导页（可查看开启教程，也可按免root模式进入）
         uiState.showModeGuide -> ModeGuideScreen(
             viewModel = viewModel,
             uiState = uiState,
             isDark = isDark,
             onEnterNoRoot = { viewModel.enterNoRootModeFromGuide() }
         )
-        // 免root模式（无 Root、手动选择免root、或从引导页按免root进入）直接进主界面
-        uiState.isNoRootMode || !uiState.hasRootAccess -> com.vincenthzr.locationspoofer.ui.screen.MainScaffoldScreen(
-            viewModel = viewModel,
-            uiState = uiState
-        )
+        // 免root模式（无 Root、手动选择免root、或从引导页按免root进入）：
+        // 必须先取得模拟位置权限（或已授权 Shizuku），否则停在引导页，不允许进入软件
+        uiState.isNoRootMode || !uiState.hasRootAccess ->
+            if (uiState.isNoRootPermissionReady) {
+                com.vincenthzr.locationspoofer.ui.screen.MainScaffoldScreen(
+                    viewModel = viewModel,
+                    uiState = uiState
+                )
+            } else {
+                ModeGuideScreen(
+                    viewModel = viewModel,
+                    uiState = uiState,
+                    isDark = isDark,
+                    onEnterNoRoot = { viewModel.enterNoRootModeFromGuide() }
+                )
+            }
         // 兜底：强制 Root 模式但 LSPosed 尚未激活，仍以引导页承接
         !uiState.isLSPosedActive -> ModeGuideScreen(
             viewModel = viewModel,

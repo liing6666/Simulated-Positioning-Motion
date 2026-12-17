@@ -729,4 +729,8 @@
     <string name="run_mode_switch_blocked_spoofing">请先停止模拟后再切换模式</string>
     <string name="repo_update_version_format">最新版本：%1$s</string>
     <string name="app_version_format">版本 %1$s</string>
+    <string name="mode_guide_title_noroot">需要完成免root模式授权</string>
+    <string name="mode_guide_subtitle_noroot">未检测到 Root 权限。请先完成下面任意一种免root模式的授权，通过后才能进入软件：</string>
+    <string name="mode_guide_permission_required">尚未获得模拟位置权限：请在开发者选项 → 选择模拟位置信息应用 中选中本应用，或先授权 Shizuku。</string>
+    <string name="mode_guide_permission_hint">完成上方授权后才能进入</string>
 </resources>

@@ -220,9 +220,20 @@ data class AppState(
     val pinnedCollectedLocationId: Long? = null,
     val pinnedLocationName: String? = null
 ) {
+    /** Shizuku 已连接且本应用已获授权（可用来自动授予模拟位置权限） */
+    val isShizukuAuthorized: Boolean
+        get() = isShizukuAvailable && isShizukuPermissionGranted
+
     /** 免root模式下当前是否由 Shizuku 自动管理模拟位置权限与重启目标应用 */
     val isShizukuReady: Boolean
-        get() = isNoRootMode && isShizukuAvailable && isShizukuPermissionGranted
+        get() = isNoRootMode && isShizukuAuthorized
+
+    /**
+     * 免root模式是否已取得权限：系统已允许本应用提供模拟位置，或已授权 Shizuku（启动时自动授予）。
+     * 无法查询（null）时按宽松处理，交给实际启动兜底；明确未授权（false）时不允许进入软件。
+     */
+    val isNoRootPermissionReady: Boolean
+        get() = isMockLocationAllowed != false || isShizukuAuthorized
 
     /** 有 Root 但 LSPosed 未激活、且未按免root模式进入时，展示三模式引导页 */
     val showModeGuide: Boolean

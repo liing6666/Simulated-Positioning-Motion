@@ -729,4 +729,8 @@ Error details: %s</string>
     <string name="run_mode_switch_blocked_spoofing">Stop spoofing before switching modes</string>
     <string name="repo_update_version_format">Latest version: %1$s</string>
     <string name="app_version_format">Version %1$s</string>
+    <string name="mode_guide_title_noroot">Rootless mode required</string>
+    <string name="mode_guide_subtitle_noroot">No Root detected on this device. Complete authorization for one of the rootless modes below before entering the app:</string>
+    <string name="mode_guide_permission_required">Mock location permission is not granted yet. Select this app under Developer options - Select mock location app, or authorize Shizuku first.</string>
+    <string name="mode_guide_permission_hint">Complete the authorization above before entering</string>
 </resources>
