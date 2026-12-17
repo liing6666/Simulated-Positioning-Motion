@@ -50,6 +50,7 @@ dependencies {
     implementation(project(":core-geo"))
 
     implementation(libs.xposed.service)
+    implementation(libs.shizuku.api)
     implementation(libs.koin.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)

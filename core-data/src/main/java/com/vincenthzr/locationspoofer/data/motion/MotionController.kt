@@ -3,6 +3,7 @@ package com.vincenthzr.locationspoofer.data.motion
 import com.vincenthzr.locationspoofer.data.model.RoutePoint
 import com.vincenthzr.locationspoofer.data.state.SpoofingState
 import com.vincenthzr.locationspoofer.utils.AltitudeModel
+import com.vincenthzr.locationspoofer.utils.CampusRules
 import com.vincenthzr.locationspoofer.utils.CoordinateUtils.LatLng
 import com.vincenthzr.locationspoofer.utils.GeoMath
 import com.vincenthzr.locationspoofer.utils.MotionRealism
@@ -115,7 +116,7 @@ class MotionController(
         val recordedDistanceM: Double = 0.0,
         /** 录制已结束、等待命名保存的路线 */
         val hasPendingRecording: Boolean = false,
-        /** 已跑满设定的循环圈数，路线结束（位置停住，等待用户确认） */
+        /** 路线已结束：跑满设定圈数，或「到达终点后停下」已到终点（位置停住，等待自动收尾） */
         val completed: Boolean = false,
         /** 本次设定目标跑完即可退出的总圈数，0 表示不限 */
         val targetLoops: Int = 0
@@ -137,6 +138,8 @@ class MotionController(
     private var stopAtDestination = false
     /** 循环圈数限制，0 表示不限 */
     private var routeLoops = 0
+    /** 校园跑兼容模式（会话内固定，与写入配置的 campus_mode 一致） */
+    private var campusMode: Boolean = SpoofingState.campusMode ?: true
     private var routeStartTs = 0L
     private var routeOffset = 0.0
     private var pausePoint: LatLng? = null
@@ -180,7 +183,8 @@ class MotionController(
         _state.update {
             it.copy(
                 mode = Mode.STATIC, lat = lat, lng = lng, speedMs = 0.0,
-                hasRoute = false, awaitingStart = false, paused = false, returning = false
+                hasRoute = false, awaitingStart = false, paused = false, returning = false,
+                completed = false
             )
         }
         ensureTicking()
@@ -203,10 +207,13 @@ class MotionController(
          */
         awaitStart: Boolean = false,
         /** 循环圈数，0 表示不限 */
-        loops: Int = 0
+        loops: Int = 0,
+        /** 校园跑兼容模式：配速锁窗口、小抖动、自动闭环、每圈错开 */
+        campus: Boolean = SpoofingState.campusMode ?: true
     ) {
-        val routePath = RoutePath(points.map { LatLng(it.lat, it.lng) })
+        val routePath = RoutePath(points.map { LatLng(it.lat, it.lng) }, campus)
         if (!routePath.isValid) return
+        this.campusMode = campus
         path = routePath
         this.stopAtDestination = stopAtDestination
         this.routeLoops = loops.coerceAtLeast(0)
@@ -300,7 +307,7 @@ class MotionController(
         _state.update {
             it.copy(
                 mode = Mode.IDLE, speedMs = 0.0, hasRoute = false,
-                awaitingStart = false, paused = false, returning = false
+                awaitingStart = false, paused = false, returning = false, completed = false
             )
         }
         tickJob?.cancel()
@@ -416,8 +423,15 @@ class MotionController(
 
     private fun realism(start: Long): MotionRealism.Session {
         val params = realismParams()
+        // 校园跑兼容模式：给配速起伏一个下限。一条配速完全平稳的跑步是离线风控模型
+        // 识别合成轨迹最直接的信号，用户把起伏关掉时不能真的跑成匀速。
+        val speedPct = if (campusMode) {
+            maxOf(params.speedPct, CampusRules.CAMPUS_MIN_FLUCTUATION_PCT)
+        } else {
+            params.speedPct
+        }
         return MotionRealism.session(
-            start, params.levelId, params.speedPct, params.cadencePct,
+            start, params.levelId, speedPct, params.cadencePct,
             params.rampSec, params.gradeSensitivity
         )
     }
@@ -430,10 +444,13 @@ class MotionController(
         val routePath = path ?: error("route not started")
         val preset = _state.value.preset
         val params = realismParams()
+        val campus = campusMode
+        val stopDistance = stopDistanceOf(routePath)
         // 与 RouteEngine 一致：用路线内容而非对象身份做 key，避免配置刷新导致无谓重建
         val key = "$routeStartTs|${routePath.points.size}|${routePath.totalDistance}|${preset.speedMs}|" +
             "${params.levelId}|${params.speedPct}|${params.cadencePct}|${params.rampSec}|" +
-            "${params.gradeSensitivity}|${params.altitudeVariationM}|${params.altitudeDriftM}"
+            "${params.gradeSensitivity}|${params.altitudeVariationM}|${params.altitudeDriftM}|" +
+            "$campus|$stopDistance|${if (campus) CampusRules.CAMPUS_MIN_FLUCTUATION_PCT else 0}"
         progress?.let { if (progressKey == key) return it }
 
         val gradeAt: ((Double) -> Double)? =
@@ -445,10 +462,25 @@ class MotionController(
                 )
             } else null
 
-        return RouteProgress(realism(routeStartTs), preset.speedMs, params.rampSec, gradeAt).also {
+        // 兼容模式下把弯道预判接进速度模型：两端必须用同一条路线算，否则位置会分歧
+        val cornerAt: ((Double) -> Double)? = if (campus) { d -> routePath.cornerSpeedLimit(d) } else null
+
+        return RouteProgress(
+            realism(routeStartTs), preset.speedMs, params.rampSec, gradeAt, campus, stopDistance, cornerAt
+        ).also {
             progress = it
             progressKey = key
         }
+    }
+
+    /**
+     * 跑满后停住的里程（米）；null 表示不限制。
+     * 与 [RoutePath.positionAtWithLaps] 的到达判定、以及 Xposed 端 [RouteEngine] 的口径保持一致。
+     */
+    private fun stopDistanceOf(routePath: RoutePath): Double? {
+        if (routeLoops > 0) return routePath.lapDistance * routeLoops
+        if (stopAtDestination) return routePath.totalDistance
+        return null
     }
 
     /** 与 Xposed 端 RouteEngine 同一公式：偏移 + 从本段开始时刻起按速度模型行进的距离 */
@@ -482,8 +514,12 @@ class MotionController(
                 val routePath = path ?: return
                 val elapsed = (now - routeStartTs).coerceAtLeast(0L) / 1000.0
                 val pos = routePath.positionAtFollowingMotionWithLaps(traveledAt(now), routeLoops, stopAtDestination)
-                val speed = if (pos.arrived) 0.0 else realism(routeStartTs).speed(s.preset.speedMs, elapsed)
-                val finished = routeLoops > 0 && pos.arrived && !s.completed
+                // 速度与位置同源：都取自 RouteProgress 的同一套速度模型（含热身/坡度/制动），
+                // 不再单独用 realism.speed，否则起步、上下坡、到达处会与位移不自洽。
+                val progress = progressOf()
+                val speed = if (pos.arrived || progress.arrivedAt(elapsed)) 0.0 else progress.speedAt(elapsed)
+                // 圈数跑满或勾了「到达终点后停下」都算本次路线结束；结束后由 ViewModel 收尾并恢复真实定位
+                val finished = (routeLoops > 0 || stopAtDestination) && pos.arrived && !s.completed
                 _state.update {
                     it.copy(
                         lat = pos.lat,

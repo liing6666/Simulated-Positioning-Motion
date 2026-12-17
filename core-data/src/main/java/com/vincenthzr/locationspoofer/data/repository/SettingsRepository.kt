@@ -92,11 +92,9 @@ class SettingsRepository(private val settingsManager: SettingsManager) {
             settingsManager.debugDumpSystemServices = value
         }
 
-    fun getIgnoredVersion(): String = settingsManager.ignoredVersion
-
-    fun setIgnoredVersion(value: String) {
-        settingsManager.ignoredVersion = value
-    }
+    var noRootMode: Boolean
+        get() = settingsManager.noRootMode
+        set(value) { settingsManager.noRootMode = value }
 
     fun getAppCoordinateSystems(): Map<String, String> = settingsManager.getAppCoordinateSystems()
 
@@ -164,6 +162,13 @@ class SettingsRepository(private val settingsManager: SettingsManager) {
         get() = settingsManager.restartAppsOnSpoof
         set(value) {
             settingsManager.restartAppsOnSpoof = value
+        }
+
+    /** 校园跑兼容模式（默认开启） */
+    var campusMode: Boolean
+        get() = settingsManager.campusMode
+        set(value) {
+            settingsManager.campusMode = value
         }
 
     var altitude: String
@@ -274,9 +279,4 @@ class SettingsRepository(private val settingsManager: SettingsManager) {
             settingsManager.satelliteCount = value
         }
 
-    var checkBetaUpdates: Boolean
-        get() = settingsManager.checkBetaUpdates
-        set(value) {
-            settingsManager.checkBetaUpdates = value
-        }
 }

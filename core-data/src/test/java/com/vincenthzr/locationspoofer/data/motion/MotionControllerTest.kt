@@ -59,10 +59,15 @@ class MotionControllerTest {
 
     private fun here() = LatLng(controller.state.value.lat, controller.state.value.lng)
 
+    /**
+     * 这些用例验证的是路线播放 / 暂停接续 / 摇杆接管等**位置推进逻辑**，
+     * 统一关掉校园跑兼容模式，保持"匀速 2 m/s"的前提（兼容模式会热身、钳窗口、改圈时长）。
+     */
     private fun startRoute() {
         controller.onRouteStarted(
             listOf(RoutePoint(start.lat, start.lng), RoutePoint(end.lat, end.lng)),
-            walking, stopAtDestination = false, startTimestamp = now
+            walking, stopAtDestination = false, startTimestamp = now,
+            campus = false
         )
         controller.tick(now)
     }
@@ -77,7 +82,7 @@ class MotionControllerTest {
         controller.onRouteStarted(
             listOf(RoutePoint(start.lat, start.lng), RoutePoint(end.lat, end.lng)),
             walking, stopAtDestination = false, startTimestamp = now,
-            awaitStart = true
+            awaitStart = true, campus = false
         )
         assertEquals(MotionController.Mode.WAITING, controller.state.value.mode)
         assertTrue(controller.state.value.awaitingStart)
@@ -209,7 +214,8 @@ class MotionControllerTest {
     fun `manual route starts paused and Start walks to the route before following it`() {
         controller.onRouteStarted(
             listOf(RoutePoint(start.lat, start.lng), RoutePoint(end.lat, end.lng)),
-            walking, stopAtDestination = false, startTimestamp = now, startPaused = true
+            walking, stopAtDestination = false, startTimestamp = now, startPaused = true,
+            campus = false
         )
         controller.tick(now)
         assertTrue(controller.state.value.paused)

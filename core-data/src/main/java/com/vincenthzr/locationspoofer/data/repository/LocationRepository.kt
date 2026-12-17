@@ -11,6 +11,7 @@ import com.vincenthzr.locationspoofer.data.model.RoutePoint
 import com.vincenthzr.locationspoofer.data.state.SpoofingState
 import com.vincenthzr.locationspoofer.utils.ConfigManager
 import com.vincenthzr.locationspoofer.utils.LSPosedManager
+import com.vincenthzr.locationspoofer.utils.NoRootModeSupport
 import com.vincenthzr.locationspoofer.utils.RootManager
 import com.vincenthzr.locationspoofer.utils.SettingsManager
 import org.json.JSONArray
@@ -48,6 +49,8 @@ class LocationRepository(
      */
     suspend fun recoverAfterBoot(context: Context): Boolean {
         val hasRoot = rootManager.checkRootAccess(currentRootSolution())
+        // 持久化运行模式：前台服务重启后据此决定是否驱动系统模拟位置 provider
+        settingsManager.noRootMode = !hasRoot
 
         if (settingsManager.isSpoofingActive) {
             val lastLat = settingsManager.lastSpoofedLat.toDoubleOrNull() ?: 0.0
@@ -106,6 +109,9 @@ class LocationRepository(
         SpoofingState.motionFluctuationEnabled = settingsManager.motionFluctuationEnabled
         SpoofingState.speedRampSec = settingsManager.speedRampSec.toDouble()
         SpoofingState.gradeSensitivity = settingsManager.gradeSensitivity
+        // 校园跑兼容模式在会话内固定，和速度浮动一样：中途切换会让路线几何与配速模型同时变化，
+        // 两端容易重建到不同状态，修改在下次开始模拟时生效。
+        SpoofingState.campusMode = settingsManager.campusMode
         SpoofingState.routeDistanceOffset = 0.0
         SpoofingState.simMode = simMode
         SpoofingState.simBearing = simBearing
@@ -123,7 +129,13 @@ class LocationRepository(
         // android:mock_location 重置为 default（用于避免被系统安全中心一直记录为"模拟中"），
         // 如果这里不重新授予，第二次开始模拟时该 AppOps 就会一直停留在 default，
         // 导致"模拟一次后关闭再开就再也无法模拟"。
-        rootManager.grantMockLocation()
+        if (settingsManager.noRootMode) {
+            // 免root模式不调用 su：已连接 Shizuku 时自动授予 mock_location，
+            // 手动模式依赖用户在开发者选项里选中本应用。
+            NoRootModeSupport.prepareForStart(context)
+        } else {
+            rootManager.grantMockLocation()
+        }
 
         val alt = settingsManager.altitude.toDoubleOrNull() ?: 0.0
         val satCount = settingsManager.satelliteCount.toIntOrNull() ?: 20
@@ -199,7 +211,11 @@ class LocationRepository(
         spoofingServiceController.stop(context)
 
         // 3. 彻底重置系统的 mock_location 状态，防止被澎湃OS/系统安全中心记录为模拟中
-        rootManager.revokeMockLocation()
+        if (settingsManager.noRootMode) {
+            NoRootModeSupport.onStopped(context)
+        } else {
+            rootManager.revokeMockLocation()
+        }
     }
 
     val isFloatingJoystickShowing: Boolean get() = spoofingServiceController.isFloatingJoystickShowing
@@ -333,6 +349,18 @@ class LocationRepository(
             SavedRouteEntity(
                 name = name,
                 pointsJson = pointsJson
+            )
+        )
+    }
+
+    /** 覆盖已有路线（编辑后保存）：id 不变，只更新名称、坐标与时间戳 */
+    suspend fun updateSavedRoute(id: Long, name: String, points: List<RoutePoint>) {
+        savedRouteDao.insertSavedRoute(
+            SavedRouteEntity(
+                id = id,
+                name = name,
+                pointsJson = routePointsToJson(points),
+                timestamp = System.currentTimeMillis()
             )
         )
     }

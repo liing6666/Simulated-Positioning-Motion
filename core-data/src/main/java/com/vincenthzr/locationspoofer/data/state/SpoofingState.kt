@@ -36,6 +36,8 @@ object SpoofingState {
     var motionFluctuationEnabled = true
     var speedRampSec = -1.0
     var gradeSensitivity = -1
+    /** 校园跑兼容模式快照：null 表示没有快照（进程重启后），直接读当前设置 */
+    var campusMode: Boolean? = null
 
     /** 路线暂停后继续时，从暂停处的累计距离（米）接着走；新会话开始时清零 */
     var routeDistanceOffset = 0.0

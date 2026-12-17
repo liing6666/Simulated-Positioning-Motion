@@ -85,13 +85,13 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean("debug_dump_system_services", false)
         set(value) = prefs.edit().putBoolean("debug_dump_system_services", value).apply()
 
-    var ignoredVersion: String
-        get() = prefs.getString("ignored_version", "") ?: ""
-        set(value) = prefs.edit().putString("ignored_version", value).apply()
-
-    var checkBetaUpdates: Boolean
-        get() = prefs.getBoolean("check_beta_updates", false)
-        set(value) = prefs.edit().putBoolean("check_beta_updates", value).apply()
+    /**
+     * 是否运行在免root模式（没有 su 权限，改用系统模拟位置 provider 注入）。
+     * 由启动时的 Root 检测写入，前台服务据此决定是否启动免root定位驱动。
+     */
+    var noRootMode: Boolean
+        get() = prefs.getBoolean("no_root_mode", false)
+        set(value) = prefs.edit().putBoolean("no_root_mode", value).apply()
 
     var isSpoofingActive: Boolean
         get() = prefs.getBoolean("is_spoofing_active", false)
@@ -154,6 +154,14 @@ class SettingsManager(context: Context) {
     var motionFluctuationEnabled: Boolean
         get() = prefs.getBoolean("motion_fluctuation_enabled", true)
         set(value) = prefs.edit().putBoolean("motion_fluctuation_enabled", value).apply()
+
+    /**
+     * 校园跑兼容模式：配速锁在有效窗口内、GPS 抖动收小、路线自动闭环、每圈错开。
+     * 默认开启——这个项目的主要用途就是校园跑；跑导航等场景可以在路线配置里关掉。
+     */
+    var campusMode: Boolean
+        get() = prefs.getBoolean("campus_mode", true)
+        set(value) = prefs.edit().putBoolean("campus_mode", value).apply()
 
     /** 起步 / 停车斜坡时长（秒），0 表示瞬间到达目标速度 */
     var speedRampSec: Int

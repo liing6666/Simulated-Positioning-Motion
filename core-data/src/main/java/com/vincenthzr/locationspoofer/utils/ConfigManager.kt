@@ -5,6 +5,7 @@ import android.location.Geocoder
 import com.vincenthzr.locationspoofer.data.model.RoutePoint
 import com.vincenthzr.locationspoofer.data.state.SpoofingState
 import com.vincenthzr.locationspoofer.utils.CoordinateUtils
+import com.vincenthzr.locationspoofer.utils.CampusRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -173,9 +174,26 @@ class ConfigManager(private val context: Context, private val rootManager: RootM
         json.put("debug_dump_system_services", settingsManager.debugDumpSystemServices)
         // 运动真实度：Xposed 端据此给速度、步频、海拔、加速度加起伏；随机强度与速度浮动在会话内取开始时的快照
         json.put("realism_level", SpoofingState.realismLevel.takeIf { it >= 0 } ?: settingsManager.realismLevel)
-        json.put("speed_fluctuation_pct", SpoofingState.speedFluctuationPct.takeIf { it >= 0 } ?: settingsManager.speedFluctuationPct)
-        json.put("cadence_fluctuation_pct", SpoofingState.cadenceFluctuationPct.takeIf { it >= 0 } ?: settingsManager.cadenceFluctuationPct)
-        json.put("motion_fluctuation_enabled", SpoofingState.motionFluctuationEnabled)
+        // 校园跑兼容模式下的配速起伏下限：用户把起伏关掉（或默认值偏低）时，
+        // 一条配速完全平稳的跑步正是离线风控模型最明显的识别特征。
+        // 只抬**下限**、不封顶：用户自己要更大幅度仍然生效。
+        // 常量本身即下限值，两端读同一个数字，避免 App 与 Xposed 各写一份。
+        val campusOn = SpoofingState.campusMode ?: settingsManager.campusMode
+        if (campusOn) json.put("campus_min_fluctuation_pct", CampusRules.CAMPUS_MIN_FLUCTUATION_PCT)
+        // 起伏总开关关闭时，配置里的比例必须同步写 0：App 端（MotionController）已经按 0 计算距离，
+        // Xposed 端只读 speed_fluctuation_pct，写非 0 值会让两端对"同一时刻走了多远"产生分歧。
+        val fluctuationOn = SpoofingState.motionFluctuationEnabled
+        json.put(
+            "speed_fluctuation_pct",
+            if (fluctuationOn) SpoofingState.speedFluctuationPct.takeIf { it >= 0 } ?: settingsManager.speedFluctuationPct else 0
+        )
+        json.put(
+            "cadence_fluctuation_pct",
+            if (fluctuationOn) SpoofingState.cadenceFluctuationPct.takeIf { it >= 0 } ?: settingsManager.cadenceFluctuationPct else 0
+        )
+        json.put("motion_fluctuation_enabled", fluctuationOn)
+        // 校园跑兼容模式：Xposed 端据此启用配速窗口、小抖动、自动闭环与每圈错位
+        json.put("campus_mode", SpoofingState.campusMode.takeIf { it != null } ?: settingsManager.campusMode)
         json.put("speed_ramp_sec", SpoofingState.speedRampSec.takeIf { it >= 0 } ?: settingsManager.speedRampSec.toDouble())
         json.put("grade_sensitivity", SpoofingState.gradeSensitivity.takeIf { it >= 0 } ?: settingsManager.gradeSensitivity)
         json.put("gait_template", if (settingsManager.useGaitTemplate) settingsManager.gaitTemplate else "")
