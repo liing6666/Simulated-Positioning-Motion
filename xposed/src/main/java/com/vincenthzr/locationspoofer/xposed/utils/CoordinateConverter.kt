@@ -16,10 +16,24 @@
 
 package com.vincenthzr.locationspoofer.xposed.utils
 
+import com.vincenthzr.locationspoofer.utils.CampusJitter
 import com.vincenthzr.locationspoofer.utils.CoordinateUtils
+import com.vincenthzr.locationspoofer.utils.MotionRealism
 import com.vincenthzr.locationspoofer.xposed.LocationHooker
 import org.json.JSONObject
 import kotlin.math.*
+
+/** 抖动种子：进程内固定，保证同一时刻任意 SDK 算出的偏移一致 */
+private const val JITTER_SEED = 0x5EED_1A3B_7C20_9F11L
+
+/** 兼容模式抖动：0.3 m 幅度 / 0.6 m 合位移截断 */
+private val campusJitter: CampusJitter by lazy { CampusJitter.campus(JITTER_SEED) }
+
+/** 普通模式抖动：2 m 幅度 / 4 m 截断，保持旧版观感 */
+private val plainJitter: CampusJitter by lazy { CampusJitter.plain(JITTER_SEED) }
+
+/** 精度起伏：20–80 s 周期，相邻秒变化只有厘米级，不会让 App 觉得信号在跳 */
+private val accuracyNoise = MotionRealism.SmoothNoise(JITTER_SEED xor 0x3C6E_F372L, 20.0, 80.0)
 
 /**
  * 坐标系转换工具类 (Coordinate Converter)
@@ -118,41 +132,53 @@ internal fun LocationHooker.getAppTargetCoordinate(
     }
 }
 
+/**
+ * 给坐标加 GPS 抖动。
+ *
+ * 抖动由 [CampusJitter] 以**绝对时间**为自变量算出（种子固定），不再随"被读取的次数"
+ * 推进。旧实现是每调用一次就往前推一步的 OU 随机游走：目标 App 高频读取时抖动按
+ * 0.2 s/次前进，1 Hz 采样下漂移可以累计到 ±4 m，折算成相邻两点的瞬时速度就是几 m/s
+ * 的假尖峰——运动世界会把这些段标成红色。
+ *
+ * 校园跑兼容模式下幅度降到 0.3 m、截断 0.6 m；普通模式保持 2 m 级观感，只是不再被
+ * 读取频率放大。
+ *
+ * [dtSec] 是目标 App 的采样间隔（秒）。抖动是位置误差，相邻两点的误差差值 ÷ 间隔就是
+ * 伪速度，因此偏移量必须随间隔收缩——参考实现 generator.rs:367 取 `(dt / 5s).clamp(0.15, 1.0)`，
+ * 这里沿用同一比例。原调用点默认 1.0，行为不变。
+ */
+internal fun LocationHooker.jitterAt(
+    baseLat: Double,
+    baseLng: Double,
+    now: Long,
+    campus: Boolean,
+    dtSec: Double = 1.0
+): Pair<Double, Double> {
+    val enableJitter = lastConfig?.optBoolean("enable_jitter", true) ?: true
+    if (!enableJitter) return Pair(baseLat, baseLng)
+    val dtScale = (dtSec / 5.0).coerceIn(0.15, 1.0)
+    return jitterFor(campus).apply(baseLat, baseLng, now, dtScale)
+}
+
+/** 按模式选抖动源；静止等待、GNSS 心跳等调用点也走这里，保证全进程同一套偏移 */
+internal fun jitterFor(campus: Boolean): CampusJitter = if (campus) campusJitter else plainJitter
+
+/** 兼容旧调用点：按当前时刻取一次抖动 */
 internal fun LocationHooker.getJitteredLocation(
     baseLat: Double,
     baseLng: Double
 ): Pair<Double, Double> {
-    val enableJitter = lastConfig?.optBoolean("enable_jitter", true) ?: true
-    if (!enableJitter) return Pair(baseLat, baseLng)
-
-    val now = System.currentTimeMillis()
-    // 同一个进程里可能有多个 SDK（原生 / 高德 / 百度 / 腾讯）在同一毫秒内连续取位置。
-    // 若每次都推进随机游走，dt 会被反复压到下限 0.01 秒，漂移量被高频刷新，
-    // 表现为坐标在两个很近的值之间来回抖动。同一毫秒内复用上次的漂移即可。
-    if (now != hookLastCallTime || hookLastCallTime == 0L) {
-        val dt = if (hookLastCallTime > 0) {
-            ((now - hookLastCallTime) / 1000.0).coerceIn(0.2, 5.0)
-        } else 1.0
-        hookLastCallTime = now
-
-        // sigma=0.000002度(约0.2米步长), alpha=0.05(均值回归)
-        val sigma = 0.000002
-        val alpha = 0.05
-
-        // 使用 Ornstein-Uhlenbeck 过程生成自然偏移，并硬性限制在 4 米以内 (约 0.00004 度)
-        hookDriftLat =
-            (hookDriftLat + sigma * sqrt(dt) * rng.nextGaussian() - alpha * hookDriftLat * dt)
-                .coerceIn(-0.00004, 0.00004)
-        hookDriftLng =
-            (hookDriftLng + sigma * sqrt(dt) * rng.nextGaussian() - alpha * hookDriftLng * dt)
-                .coerceIn(-0.00004, 0.00004)
-    }
-
-    return Pair(baseLat + hookDriftLat, baseLng + hookDriftLng)
+    val campus = lastConfig?.optBoolean("campus_mode", true) ?: true
+    return jitterAt(baseLat, baseLng, System.currentTimeMillis(), campus)
 }
 
-internal fun LocationHooker.getJitteredAccuracy(): Float {
-    // 精度值在真实优良室外环境(1.5m-3.5m)微弱起伏，运动与地图软件将判定为满格绿色强信号
-    hookAccuracyDrift += 0.1 * rng.nextGaussian() - 0.05 * hookAccuracyDrift
-    return (2.2 + hookAccuracyDrift).coerceIn(1.5, 3.5).toFloat()
+/**
+ * 定位精度：真实优良室外环境的 1.5–3.5 m 微弱起伏。
+ *
+ * 同样改成时间确定性函数，避免"读取越频繁精度跳得越快"——目标 App 用精度过滤
+ * 定位点时，突变的精度容易被判为信号不稳。
+ */
+internal fun LocationHooker.getJitteredAccuracy(now: Long = System.currentTimeMillis()): Float {
+    val v = 2.2 + 0.6 * accuracyNoise.value(now / 1000.0)
+    return v.coerceIn(1.5, 3.5).toFloat()
 }

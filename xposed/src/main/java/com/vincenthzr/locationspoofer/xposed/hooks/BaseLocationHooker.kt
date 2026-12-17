@@ -45,15 +45,50 @@ import io.github.libxposed.api.*
  */
 
 
+/**
+ * 取当前时刻的模拟位置。
+ *
+ * 同一次逻辑读取会依次调用 `getLatitude / getLongitude / getSpeed / getBearing`，
+ * 旧实现每次都从头重算一遍（位置 + 抖动），于是同一份 Location 里纬度来自第 N 毫秒、
+ * 经度来自第 N+3 毫秒，坐标会随读取顺序轻微错开。这里按 [SNAPSHOT_BUCKET_MS] 做一个
+ * **快照桶**：桶内所有调用（含多个 getter、多个 SDK）复用同一份计算结果，
+ * 既保证同一次读取内的经纬度/速度/航向来自同一时刻，也省掉重复的积分计算。
+ */
 internal fun LocationHooker.getCurrentSpoofedMotion(defaultSystem: String = "GCJ-02"): SpoofedMotion? {
     val config = readConfig() ?: return null
     if (!config.optBoolean("active", false)) return null
 
-    val rawMotion = RouteEngine.calculateCurrentPosition(config)
+    val now = System.currentTimeMillis()
+    val bucket = now / SNAPSHOT_BUCKET_MS
+    val campus = RouteEngine.isCampus(config)
+    val cached = motionSnapshot
+    if (cached != null && cached.bucket == bucket && cached.system == defaultSystem && cached.campus == campus) {
+        return cached.motion
+    }
+
+    val rawMotion = RouteEngine.calculateCurrentPosition(config, now)
     val finalCoords = getAppTargetCoordinate(rawMotion.lat, rawMotion.lng, config, defaultSystem)
-    val jittered = getJitteredLocation(finalCoords.first, finalCoords.second)
-    return SpoofedMotion(jittered.first, jittered.second, rawMotion.bearing, rawMotion.speed)
+    val jittered = jitterAt(finalCoords.first, finalCoords.second, now, campus)
+    val motion = SpoofedMotion(jittered.first, jittered.second, rawMotion.bearing, rawMotion.speed)
+    motionSnapshot = MotionSnapshot(bucket, defaultSystem, campus, motion)
+    return motion
 }
+
+private class MotionSnapshot(
+    val bucket: Long,
+    val system: String,
+    val campus: Boolean,
+    val motion: SpoofedMotion
+)
+
+/** 同一桶内的快照；hook 可能在多个线程被并发调用，用 volatile 保证可见性 */
+@Volatile private var motionSnapshot: MotionSnapshot? = null
+
+/**
+ * 快照桶长度。取 200 ms：远小于运动世界的 1 Hz 采样间隔（同一秒内的读取都落在
+ * 同一个或相邻桶里，位置变化只有毫米级），又足以覆盖一次读取里连续 4–5 个 getter。
+ */
+private const val SNAPSHOT_BUCKET_MS = 200L
 
 internal fun LocationHooker.hookLocationAPIs(classLoader: ClassLoader, currentPkg: String) {
     hookLocationGetters(classLoader, currentPkg)

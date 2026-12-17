@@ -566,10 +566,8 @@ class LocationHooker : XposedModule() {
     internal var startTimestamp = System.currentTimeMillis()
 
     internal val rng = Random()
-    internal var hookDriftLat = 0.0
-    internal var hookDriftLng = 0.0
-    internal var hookAccuracyDrift = 0.0
-    internal var hookLastCallTime = 0L
+    // GPS 抖动已改为「按绝对时间确定的平滑噪声」（见 CampusJitter / jitterAt）：
+    // 不再保留随调用次数推进的漂移状态，避免高频读取把抖动放大成假速度。
 
     /** Complete normalized snapshots are swapped atomically by the framework receiver. */
     @Volatile
@@ -710,14 +708,27 @@ class LocationHooker : XposedModule() {
                                     val fCount = capturedFusedLocationCallbacks.size
 
                                     val isStationary = motion.speed <= 0.05
+                                    // 抖动按绝对时间确定，一次 tick 内四个坐标系分支共用同一份偏移：
+                                    // 旧实现在每个分支里各调一次 getJitteredLocation，跨毫秒时会得到略不同的值，
+                                    // 同一秒内多个 SDK 的读数就对不上了。
+                                    val campusMode = RouteEngine.isCampus(newConfig)
+                                    val jitter = jitterFor(campusMode)
+                                    // 推送线程固定 1 s 一个点（见上面的 Thread.sleep(1_000L)）。
+                                    // 抖动是位置误差，相邻两点的误差差 ÷ 间隔就是伪速度，所以按参考
+                                    // 实现的 `dt / 5s` 比例收缩（generator.rs:367）。注意：参考项目的
+                                    // 轨迹点间隔是 5 s，这里只有 1 s，缩放后抖动幅度仅为参考项目的
+                                    // 20%——这是有意为之，1 s 间隔下不缩就会凭空造出几 m/s 的假尖峰。
+                                    val jitterDtScale = (1.0 / 5.0).coerceIn(0.15, 1.0)
+                                    fun jittered(lat: Double, lng: Double): Pair<Double, Double> =
+                                        if (isStationary) lat to lng else jitter.apply(lat, lng, timeNow, jitterDtScale)
                                     // 标准 android.location.Location 按规范是 WGS-84，高德等 App 会自行转 GCJ-02；
                                     // 这里若直接给 GCJ-02 会被二次加密、偏移数百米（issue #62）
                                     val (targetLat, targetLng) = getAppTargetCoordinate(motion.lat, motion.lng, newConfig, "WGS-84")
-                                    val (pushLat, pushLng) = if (isStationary) targetLat to targetLng else getJitteredLocation(targetLat, targetLng)
+                                    val (pushLat, pushLng) = jittered(targetLat, targetLng)
                                     val pushSpeed = motion.speed
                                     val pushBearing = motion.bearing
-                                    val pushAccuracy = if (isStationary) 2.5f else getJitteredAccuracy()
-                                    val pushAltitude = RouteEngine.realisticAltitude(newConfig)
+                                    val pushAccuracy = if (isStationary) 2.5f else getJitteredAccuracy(timeNow)
+                                    val pushAltitude = RouteEngine.realisticAltitude(newConfig, timeNow)
 
                                     val mainHandler = try {
                                         android.os.Handler(android.os.Looper.getMainLooper())
@@ -860,7 +871,7 @@ class LocationHooker : XposedModule() {
                                         // 2. AMapLocationListener
                                         if (aCount > 0 && cl != null) {
                                             val (aMapLat, aMapLng) = getAppTargetCoordinate(motion.lat, motion.lng, newConfig, "GCJ-02")
-                                            val (aMapPushLat, aMapPushLng) = if (isStationary) aMapLat to aMapLng else getJitteredLocation(aMapLat, aMapLng)
+                                            val (aMapPushLat, aMapPushLng) = jittered(aMapLat, aMapLng)
                                             val listenersToNotify = capturedAMapListeners.toList()
                                             for (listener in listenersToNotify) {
                                                 try {
@@ -953,7 +964,7 @@ class LocationHooker : XposedModule() {
                                         // 3. BDLocationListener / BDAbstractLocationListener
                                         if (bCount > 0 && cl != null) {
                                             val (baiduLat, baiduLng) = getAppTargetCoordinate(motion.lat, motion.lng, newConfig, "BD-09")
-                                            val (baiduPushLat, baiduPushLng) = if (isStationary) baiduLat to baiduLng else getJitteredLocation(baiduLat, baiduLng)
+                                            val (baiduPushLat, baiduPushLng) = jittered(baiduLat, baiduLng)
                                             val listenersToNotify = capturedBaiduListeners.toList()
                                             for (listener in listenersToNotify) {
                                                 try {
@@ -1001,7 +1012,7 @@ class LocationHooker : XposedModule() {
                                         if (tCount > 0 && cl != null) {
                                             try {
                                                 val (tencentLat, tencentLng) = getAppTargetCoordinate(motion.lat, motion.lng, newConfig, "GCJ-02")
-                                                val (tencentPushLat, tencentPushLng) = if (isStationary) tencentLat to tencentLng else getJitteredLocation(tencentLat, tencentLng)
+                                                val (tencentPushLat, tencentPushLng) = jittered(tencentLat, tencentLng)
                                                 val tencentLocInterface = Class.forName(
                                                     "com.tencent.map.geolocation.TencentLocation",
                                                     false,

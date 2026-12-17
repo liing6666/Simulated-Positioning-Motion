@@ -22,6 +22,7 @@ import android.hardware.SensorEventListener
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.vincenthzr.locationspoofer.utils.CampusRules
 import com.vincenthzr.locationspoofer.utils.GaitTemplate
 import com.vincenthzr.locationspoofer.utils.HeadingOrientation
 import com.vincenthzr.locationspoofer.utils.StepClock
@@ -459,18 +460,14 @@ object SensorStepHooker {
     }
 
     /**
-     * 智能根据速度自动计算匹配的生理步频 (SPM, 步/分钟)
+     * 按速度自动计算匹配的生理步频 (SPM, 步/分钟)。
+     *
+     * 公式与慢走分支统一收在 [CampusRules.cadenceForSpeed] 里（core-geo，可被单测覆盖）：
+     * 真人 4 条记录拟合 `cadence = 34.4 + 44.5 * v`，钳到 100~210；
+     * ≤0.8 m/s 的慢走单独给 95，避免回归公式外推出不合理的低步频。
+     * 旧的分段折线在 2.0 m/s 给 145，比实测 123 高 22 步，慢配速下明显偏快。
      */
-    fun calculateAutoCadence(speedMs: Double): Int {
-        return when {
-            speedMs <= 0.8 -> 95 // 慢走
-            speedMs <= 1.5 -> (100 + (speedMs - 0.8) / 0.7 * 25).toInt() // 快走 100~125 SPM
-            speedMs <= 2.8 -> (135 + (speedMs - 1.5) / 1.3 * 25).toInt() // 慢跑 135~160 SPM
-            speedMs <= 4.0 -> (160 + (speedMs - 2.8) / 1.2 * 20).toInt() // 匀速跑 160~180 SPM
-            speedMs <= 5.5 -> (180 + (speedMs - 4.0) / 1.5 * 15).toInt() // 快跑 180~195 SPM
-            else -> 200 // 冲刺 200 SPM
-        }
-    }
+    fun calculateAutoCadence(speedMs: Double): Int = CampusRules.cadenceForSpeed(speedMs).toInt()
 
     /**
      * 由 ConfigPoller 每秒主动向监听器推送计步事件（仅在运动路线模拟中生效）。

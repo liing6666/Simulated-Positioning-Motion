@@ -148,6 +148,9 @@ class RouteEngineTest {
             put("speed_m_s", 2.0)
             put("start_timestamp", start)
             put("route_distance_offset", offset)
+            // 这条用例验证的是"暂停/继续"的位移接续，与配速模型无关；
+            // 关掉校园跑兼容模式，保持它原本的匀速假设
+            put("campus_mode", false)
         }
         val paused = RouteEngine.calculateCurrentPosition(cfg(0.0, 1_000L), now = 101_000L) // 走了 200 米时暂停
         val resumed = RouteEngine.calculateCurrentPosition(cfg(200.0, 500_000L), now = 500_000L) // 继续的瞬间
