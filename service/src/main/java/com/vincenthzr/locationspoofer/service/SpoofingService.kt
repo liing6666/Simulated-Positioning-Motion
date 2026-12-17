@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import com.vincenthzr.locationspoofer.utils.SettingsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +24,7 @@ class SpoofingService : Service() {
     private lateinit var locationManager: LocationManager
     private var wakeLock: PowerManager.WakeLock? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private lateinit var mockLocationDriver: MockLocationDriver
 
     companion object {
         const val ACTION_START = "ACTION_START"
@@ -39,6 +41,7 @@ class SpoofingService : Service() {
     override fun onCreate() {
         super.onCreate()
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        mockLocationDriver = MockLocationDriver(this)
         createNotificationChannel()
     }
 
@@ -100,6 +103,18 @@ class SpoofingService : Service() {
             e.printStackTrace()
         }
         isRunning = true
+
+        // 免root模式：由系统模拟位置 provider 注入；Root 模式保持原有行为（仅 LSPosed 负责定位）
+        if (SettingsManager(this).noRootMode) {
+            val started = mockLocationDriver.start()
+            if (!started) {
+                android.util.Log.w(
+                    "LocationSpoofer",
+                    "No-root mock location driver could not register test providers " +
+                        "(mock location app not selected / Shizuku not granted)"
+                )
+            }
+        }
     }
 
     private fun acquireWakeLock() {
@@ -134,6 +149,9 @@ class SpoofingService : Service() {
     private fun stopSpoofing() {
         isRunning = false
         releaseWakeLock()
+        if (SettingsManager(this).noRootMode) {
+            mockLocationDriver.stop()
+        }
         cleanupLegacyTestProviders()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -183,6 +201,9 @@ class SpoofingService : Service() {
         super.onDestroy()
         isRunning = false
         releaseWakeLock()
+        if (::mockLocationDriver.isInitialized && SettingsManager(this).noRootMode) {
+            mockLocationDriver.stop()
+        }
         serviceScope.cancel()
         cleanupLegacyTestProviders()
     }
