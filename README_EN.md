@@ -158,7 +158,7 @@ App and hooks communicate over the libxposed remote config channel: `ConfigManag
 Requires **JDK 17** and the **Android SDK** (see `app/build.gradle.kts` for compileSdk).
 
 ```bash
-git clone https://github.com/liming2500/LocationSpoofer.git
+git clone https://github.com/liing6666/Simulated-Positioning-Motion.git
 cd LocationSpoofer
 
 # Point at your SDK (or use ANDROID_HOME)

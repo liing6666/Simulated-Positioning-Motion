@@ -158,7 +158,7 @@ App 与 Hook 之间通过 libxposed 远程配置通道传递 JSON：`ConfigManag
 需要 **JDK 17** 与 **Android SDK**（compileSdk 见 `app/build.gradle.kts`）。
 
 ```bash
-git clone https://github.com/liming2500/LocationSpoofer.git
+git clone https://github.com/liing6666/Simulated-Positioning-Motion.git
 cd LocationSpoofer
 
 # 配置 SDK 路径（或使用 ANDROID_HOME 环境变量）
