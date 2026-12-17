@@ -64,6 +64,26 @@
             </intent-filter>
         </activity>
         <service android:name="com.amap.api.location.APSService" />
+
+        <!-- Shizuku：免root辅助模式用它自动授予模拟位置权限、强制停止目标应用 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- 分享路线文件：把 cacheDir 里的 JSON 以 content:// 形式交给其他应用 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.routefiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/route_file_paths" />
+        </provider>
     </application>
 
 </manifest>

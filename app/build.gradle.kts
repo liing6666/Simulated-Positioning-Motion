@@ -142,6 +142,7 @@ dependencies {
     implementation(project(":xposed"))
 
     implementation(libs.xposed.service)
+    implementation(libs.shizuku.provider)
     implementation(libs.koin.androidx.compose)
     implementation(libs.amap.map)
     implementation(libs.amap.search)

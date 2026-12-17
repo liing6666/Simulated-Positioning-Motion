@@ -31,6 +31,7 @@ import com.vincenthzr.locationspoofer.ui.theme.AppColorSchemeLight
 import com.vincenthzr.locationspoofer.utils.LocaleUtils
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
 import com.vincenthzr.locationspoofer.viewmodel.getSavedLanguage
+import com.vincenthzr.locationspoofer.viewmodel.refreshRuntimeModeState
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class MainActivity : ComponentActivity() {
@@ -47,6 +48,12 @@ class MainActivity : ComponentActivity() {
             newBase
         }
         super.attachBaseContext(context)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从开发者选项 / Shizuku 管理器返回后刷新免root模式授权状态
+        viewModel.refreshRuntimeModeState()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -224,10 +231,11 @@ fun MainScreen(
     when {
         uiState.isInitializing -> InitializingScreen(isDark)
         !uiState.isLanguageSet -> LanguageSelectionScreen(viewModel)
-        !uiState.hasRootAccess -> com.vincenthzr.locationspoofer.ui.screen.DataCollectionAssistScreen(
+        // 有 Root 时保持原流程（Root 但未激活 LSPosed 仍显示阻断页）；
+        // 无 Root 时进入免root模式主界面（系统模拟位置 provider + 可选 Shizuku 辅助）
+        !uiState.hasRootAccess -> com.vincenthzr.locationspoofer.ui.screen.MainScaffoldScreen(
             viewModel = viewModel,
-            uiState = uiState,
-            isDark = isDark
+            uiState = uiState
         )
         !uiState.isLSPosedActive -> BlockingScreen(
             icon = Icons.Rounded.Extension,
