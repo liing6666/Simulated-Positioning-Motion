@@ -11,6 +11,7 @@ import com.vincenthzr.locationspoofer.data.model.RoutePlanStage
 import com.vincenthzr.locationspoofer.data.model.RouteRunMode
 import com.vincenthzr.locationspoofer.data.model.SavedLocation
 import com.vincenthzr.locationspoofer.data.model.SimMode
+import com.vincenthzr.locationspoofer.data.db.SavedRouteEntity
 import com.vincenthzr.locationspoofer.data.state.SpoofingState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -24,11 +25,13 @@ import kotlinx.coroutines.withContext
 // MainViewModel 的路线规划、收藏位置/路线与自动巡航相关扩展函数
 
 internal fun MainViewModel.enterRoutePlanning() {
+    clearRouteEditing()
     _uiState.update {
         it.copy(
             routePlanStage = RoutePlanStage.SELECTING,
             selectedCollectionRouteId = null,
-            routePoints = emptyList()
+            routePoints = emptyList(),
+            routeStartIndex = 0
         )
     }
 }
@@ -67,6 +70,62 @@ internal fun MainViewModel.restartSelectingPoints() {
     }
 }
 
+/**
+ * 换一个随机起点：在闭环路线上随机挑一个顶点作为本次的出发位置。
+ *
+ * 只改 `routeStartIndex`，不动 `routePoints`——地图上的起/终标记、保存路线、
+ * 重新选点都仍然基于用户画的那条路线；真正生效在 [startSimulationWithPoints] 里
+ * 换算成旋转后的点表。非闭环路线直接忽略（返回 false，界面据此提示）。
+ *
+ * @return 是否成功换了一个起点
+ */
+internal fun MainViewModel.rerollRouteStart(): Boolean {
+    val s = _uiState.value
+    val points = s.routePoints.map { com.vincenthzr.locationspoofer.utils.CoordinateUtils.LatLng(it.lat, it.lng) }
+    val rotated = com.vincenthzr.locationspoofer.utils.RouteStart.reroll(points, s.campusMode) ?: return false
+    // 旋转后第一个点在原始点表里的下标：反查坐标即可（闭环顶点都是原路线上的点）
+    val newStart = rotated.first()
+    val idx = s.routePoints.indexOfFirst {
+        kotlin.math.abs(it.lat - newStart.lat) < 1e-9 && kotlin.math.abs(it.lng - newStart.lng) < 1e-9
+    }
+    _uiState.update { it.copy(routeStartIndex = if (idx >= 0) idx else 0) }
+    return idx >= 0
+}
+
+/** 清除随机起点，回到用户画的原始起点 */
+internal fun MainViewModel.clearRandomStart() {
+    _uiState.update { it.copy(routeStartIndex = 0) }
+}
+
+/**
+ * 本次实际要跑的路线：开启了随机起点就按 [AppState.routeStartIndex] 旋转点表，否则原样返回。
+ *
+ * 旋转是"几何等价"的：边长、周长、闭环判定都不变，只有出发点变了。因此两端仍然从
+ * 同一份点表各自建 [RoutePath]，不会出现位置分歧。
+ */
+internal fun MainViewModel.randomizedRoutePoints(points: List<RoutePoint>): List<RoutePoint> {
+    val state = _uiState.value
+    val k = state.routeStartIndex
+    if (k <= 0 || points.size < 3) return points
+    // 去掉与首点重复的闭合点后旋转，再补回闭合点
+    val ring = if (points.size > 2 &&
+        kotlin.math.abs(points.first().lat - points.last().lat) < 1e-9 &&
+        kotlin.math.abs(points.first().lng - points.last().lng) < 1e-9
+    ) points.dropLast(1) else points
+    // 用户选的点是少量顶点；真实路网展开后每条边有几十个点，按比例换算出对应下标，
+    // 否则第 2 个顶点会落在第一段路中间而不是拐角上
+    val idx = (k.toDouble() / points.size * ring.size).toInt().coerceIn(0, ring.size - 1)
+    if (idx <= 0) return points
+    val rotated = ring.subList(idx, ring.size) + ring.subList(0, idx)
+    return rotated + rotated.first()
+}
+
+/** 校园跑兼容模式：会话开始时的快照生效，修改在下次开始路线时应用 */
+internal fun MainViewModel.setCampusMode(enabled: Boolean) {
+    settingsRepository.campusMode = enabled
+    _uiState.update { it.copy(campusMode = enabled) }
+}
+
 /** 设置路线运行模式 */
 
 internal fun MainViewModel.setRouteRunMode(mode: RouteRunMode) {
@@ -79,12 +138,31 @@ internal fun MainViewModel.saveRoute(name: String, points: List<RoutePoint>) {
     }
 }
 
+/**
+ * 保存当前路线：正在编辑已有路线时覆盖它，否则新建。
+ * 返回 true 表示是覆盖保存，界面据此提示"已更新"而不是"已保存"。
+ */
+internal fun MainViewModel.saveRouteOrUpdate(name: String, points: List<RoutePoint>, onSaved: (Boolean) -> Unit = {}) {
+    val editingId = editingRouteId
+    viewModelScope.launch(Dispatchers.IO) {
+        val updated = editingId != null && editingId > 0
+        if (updated) {
+            locationRepository.updateSavedRoute(editingId!!, name, points)
+        } else {
+            locationRepository.insertSavedRoute(name, points)
+        }
+        withContext(Dispatchers.Main) { onSaved(updated) }
+    }
+}
+
 internal fun MainViewModel.deleteSavedRoute(route: com.vincenthzr.locationspoofer.data.model.SavedRoute) {
     viewModelScope.launch(Dispatchers.IO) {
-        // 我们通过寻找匹配名称的实体进行删除
-        // （有点取巧，但目前有效，或者我们可以在 DAO 中添加按名称删除的功能）
-        val routes = locationRepository.getSavedRoutes().first()
-        val entity = routes.find { it.name == route.name }
+        // 按主键删除：旧实现按名称查找，同名路线会删错
+        val entity = if (route.id > 0) {
+            SavedRouteEntity(id = route.id, name = route.name)
+        } else {
+            locationRepository.getSavedRoutes().first().find { it.name == route.name }
+        }
         if (entity != null) {
             locationRepository.deleteSavedRoute(entity)
         }
@@ -309,7 +387,10 @@ private fun MainViewModel.fetchRealRouteAndStart(points: List<RoutePoint>, state
     }
 }
 
-private fun MainViewModel.startSimulationWithPoints(pointsToRun: List<RoutePoint>, state: AppState) {
+private fun MainViewModel.startSimulationWithPoints(originalPoints: List<RoutePoint>, state: AppState) {
+    // 随机起点：按 routeStartIndex 旋转点表，之后的起点坐标、环境数据采集、WAITING 停留、
+    // 下发配置全部用这一份——两端仍从同一份 route_points 建 RoutePath，不需要额外字段。
+    val pointsToRun = randomizedRoutePoints(originalPoints)
     val startPoint = pointsToRun.first()
 
     _uiState.update {
@@ -332,6 +413,18 @@ private fun MainViewModel.startSimulationWithPoints(pointsToRun: List<RoutePoint
     SpoofingState.simBearing = 0f
 
     viewModelScope.launch {
+        // 免root模式：先确认已具备系统模拟位置权限（Shizuku 已授权时自动授予）
+        if (!ensureNoRootModeReady()) {
+            settingsRepository.isSpoofingActive = false
+            _uiState.update {
+                it.copy(
+                    isSpoofingActive = false,
+                    routePlanStage = RoutePlanStage.IDLE,
+                    routePoints = emptyList()
+                )
+            }
+            return@launch
+        }
         // 配置必须来自路线起点，避免将此前地图位置的环境数据带入模拟。
         val records = environmentRecordsAt(startPoint.lat, startPoint.lng)
         val (wifi, cell, bluetooth) = locationToJson(records, startPoint.lat, startPoint.lng)
@@ -349,7 +442,8 @@ private fun MainViewModel.startSimulationWithPoints(pointsToRun: List<RoutePoint
                 pointsToRun, preset, _uiState.value.stopAtDestination, now,
                 startPaused = false,
                 awaitStart = true,
-                loops = _uiState.value.routeLoops
+                loops = _uiState.value.routeLoops,
+                campus = _uiState.value.campusMode
             )
             _uiState.update {
                 it.copy(isSpoofingActive = true, routePlanStage = RoutePlanStage.WAITING)
@@ -384,7 +478,8 @@ private fun MainViewModel.startSimulationWithPoints(pointsToRun: List<RoutePoint
         motionController.onRouteStarted(
             pointsToRun, preset, _uiState.value.stopAtDestination, now,
             startPaused = true,
-            awaitStart = false
+            awaitStart = false,
+            campus = _uiState.value.campusMode
         )
         locationRepository.setFloatingJoystickVisible(context, true)
         if (_uiState.value.restartAppsOnSpoof) {
@@ -419,16 +514,17 @@ internal fun MainViewModel.stopRoutePlanning() {
     locationSyncJob = null
     motionController.onStopped()
     environmentUpdateJob?.cancel()
+    _uiState.update {
+        it.copy(
+            isSpoofingActive = false,
+            routePlanStage = RoutePlanStage.IDLE,
+            routePoints = emptyList(),
+            routeRunMode = RouteRunMode.LOOP
+        )
+    }
     viewModelScope.launch {
+        // 直接结束模拟：撤销 Xposed 端配置并停止前台服务，定位立即回到原机
         locationRepository.stopSpoofing(context)
-        _uiState.update {
-            it.copy(
-                isSpoofingActive = false,
-                routePlanStage = RoutePlanStage.IDLE,
-                routePoints = emptyList(),
-                routeRunMode = RouteRunMode.LOOP
-            )
-        }
     }
 }
 
@@ -583,11 +679,86 @@ internal fun MainViewModel.removeSavedRoute(route: com.vincenthzr.locationspoofe
 }
 
 internal fun MainViewModel.loadSavedRoute(route: com.vincenthzr.locationspoofer.data.model.SavedRoute) {
+    // 只是加载路线来跑，不进入编辑态：保存按钮仍然是"另存为"
+    editingRouteId = null
+    editingRouteName = null
     _uiState.update {
         it.copy(
             routePoints = route.points,
-            routePlanStage = com.vincenthzr.locationspoofer.data.model.RoutePlanStage.READY
+            routePlanStage = com.vincenthzr.locationspoofer.data.model.RoutePlanStage.READY,
+            routeStartIndex = 0
         )
+    }
+}
+
+/**
+ * 编辑已保存路线：载入坐标并进入"选点"阶段，可以直接增删路点。
+ * 保存时走 [saveRouteOrUpdate]，覆盖原记录而不是新建。
+ */
+internal fun MainViewModel.editSavedRoute(route: com.vincenthzr.locationspoofer.data.model.SavedRoute) {
+    editingRouteId = route.id
+    editingRouteName = route.name
+    _uiState.update {
+        it.copy(
+            routePoints = route.points,
+            routePlanStage = com.vincenthzr.locationspoofer.data.model.RoutePlanStage.SELECTING,
+            selectedCollectionRouteId = null
+        )
+    }
+}
+
+/** 退出编辑态（取消编辑 / 开始新的路线规划时调用） */
+internal fun MainViewModel.clearRouteEditing() {
+    editingRouteId = null
+    editingRouteName = null
+}
+
+/**
+ * 删除某个路点。编辑已保存路线时用来去掉多余的点。
+ */
+internal fun MainViewModel.removeRoutePointAt(index: Int) {
+    _uiState.update { state ->
+        if (index !in state.routePoints.indices) state
+        else state.copy(routePoints = state.routePoints.filterIndexed { i, _ -> i != index })
+    }
+}
+
+/**
+ * 导出单条路线为分享文件内容。
+ * 只导出路线本身（名称 + 坐标），不含环境数据与设置，方便发给别人直接导入。
+ */
+internal fun MainViewModel.exportRouteToText(route: com.vincenthzr.locationspoofer.data.model.SavedRoute): String =
+    com.vincenthzr.locationspoofer.utils.RouteTransfer.encode(
+        route.name,
+        route.points.map { it.lat to it.lng }
+    )
+
+/**
+ * 从分享文件导入路线。
+ *
+ * @param onResult true 表示已导入并载入编辑态，false 表示文件不是有效路线
+ */
+internal fun MainViewModel.importRouteFromText(
+    text: String?,
+    fallbackName: String,
+    onResult: (Boolean) -> Unit
+) {
+    val parsed = com.vincenthzr.locationspoofer.utils.RouteTransfer.decode(text)
+    if (parsed == null) {
+        onResult(false)
+        return
+    }
+    // 文件名（去掉扩展名）通常比文件里的默认名更贴近用户意图
+    val name = fallbackName.substringBeforeLast('.').ifBlank { parsed.name }
+    val points = parsed.points.map { RoutePoint(it.first, it.second) }
+    viewModelScope.launch(Dispatchers.IO) {
+        locationRepository.insertSavedRoute(name, points)
+        withContext(Dispatchers.Main) {
+            _uiState.update { it.copy(routePoints = points, routePlanStage = RoutePlanStage.READY) }
+            editingRouteId = null
+            editingRouteName = null
+            onResult(true)
+        }
     }
 }
 
@@ -611,7 +782,7 @@ internal fun MainViewModel.observeMotionController() {
             if (simMode != null && simMode != _uiState.value.routeSimMode) {
                 _uiState.update { it.copy(routeSimMode = simMode) }
             }
-            // 跑满设定圈数：只提醒一次
+            // 路线结束（跑满圈数 / 到达终点）：只提醒一次
             if (st.completed && !routeCompletionNotified) {
                 routeCompletionNotified = true
                 onRouteCompleted(st.targetLoops)
@@ -621,31 +792,48 @@ internal fun MainViewModel.observeMotionController() {
     }
 }
 
-/** 路线跑完后：发提醒、切界面状态 */
+/**
+ * 路线跑完后：发提醒，并自动结束模拟、恢复手机/模拟器的真实定位。
+ *
+ * 只把路线停在终点是不够的：模拟不结束，目标 App 会一直停在最后那个模拟点
+ * （表现就是"点位不动了"）。这里统一走 [stopRoutePlanning] 直接结束模拟，
+ * 定位随即回到本机的真实/模拟器默认位置。
+ *
+ * @param loops 跑满的圈数；0 表示「到达终点后停下」而非圈数限制
+ */
 private fun MainViewModel.onRouteCompleted(loops: Int) {
-    val distance = _uiState.value.routePoints.let { pts ->
-        if (pts.size < 2) 0.0 else {
-            val path = com.vincenthzr.locationspoofer.utils.RoutePath(
-                pts.map { com.vincenthzr.locationspoofer.utils.CoordinateUtils.LatLng(it.lat, it.lng) }
-            )
-            path.lapDistance * loops
-        }
+    val routePoints = _uiState.value.routePoints
+    val path = if (routePoints.size >= 2) {
+        com.vincenthzr.locationspoofer.utils.RoutePath(
+            routePoints.map { com.vincenthzr.locationspoofer.utils.CoordinateUtils.LatLng(it.lat, it.lng) },
+            _uiState.value.campusMode
+        )
+    } else null
+    val distance = if (loops > 0) (path?.lapDistance ?: 0.0) * loops else path?.totalDistance ?: 0.0
+    val message = if (loops > 0) {
+        context.getString(
+            com.vincenthzr.locationspoofer.ui.R.string.route_completed_message,
+            loops,
+            distance / 1000.0
+        )
+    } else {
+        context.getString(
+            com.vincenthzr.locationspoofer.ui.R.string.route_completed_message_destination,
+            distance / 1000.0
+        )
     }
     CompletionNotifier.notifyCompleted(
         context = context,
         title = context.getString(com.vincenthzr.locationspoofer.ui.R.string.route_completed_title),
-        message = context.getString(
-            com.vincenthzr.locationspoofer.ui.R.string.route_completed_message,
-            loops,
-            distance / 1000.0
-        ),
+        message = message,
         options = CompletionNotifier.Options(
             notify = _uiState.value.completedNotifyEnabled,
             sound = _uiState.value.completedSoundEnabled,
             vibrate = _uiState.value.completedVibrateEnabled
         )
     )
-    _uiState.update { it.copy(routePlanStage = RoutePlanStage.RUNNING) }
+    // 路线结束即收尾：恢复真实定位，避免目标 App 一直停在终点
+    stopRoutePlanning()
 }
 
 

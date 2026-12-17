@@ -34,7 +34,7 @@ import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
 import com.vincenthzr.locationspoofer.ui.theme.AppColors
 import com.vincenthzr.locationspoofer.ui.theme.noRippleClickable
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
-import com.vincenthzr.locationspoofer.viewmodel.saveRoute
+import com.vincenthzr.locationspoofer.viewmodel.saveRouteOrUpdate
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 
 @Composable
@@ -42,15 +42,37 @@ fun SaveRouteDialog(
     routePoints: List<RoutePoint>,
     viewModel: MainViewModel,
     isDark: Boolean = isSystemInDarkTheme(),
+    /** 正在编辑的已保存路线名称；非空时保存会覆盖原路线 */
+    editingName: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var routeName by remember { mutableStateOf("") }
+    // 编辑已有路线时预填原名，直接点保存就是覆盖
+    var routeName by remember { mutableStateOf(editingName ?: "") }
+    val isEditing = editingName != null
     val focusRequester = remember { FocusRequester() }
     val textSecondary = AppColors.textSecondary(isDark)
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+    }
+
+    /** 编辑态走覆盖保存，新建态走插入 */
+    fun save() {
+        viewModel.saveRouteOrUpdate(routeName.trim(), routePoints) { updated ->
+            Toast.makeText(
+                context,
+                context.getString(
+                    when {
+                        updated -> R.string.route_updated
+                        isEditing -> R.string.route_saved_as_new
+                        else -> R.string.save_success
+                    }
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        onDismiss()
     }
 
     Dialog(
@@ -91,7 +113,8 @@ fun SaveRouteDialog(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            stringResource(R.string.bookmark_current_route),
+                            if (isEditing) stringResource(R.string.route_editing_badge, editingName ?: "")
+                            else stringResource(R.string.bookmark_current_route),
                             fontSize = 17.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -134,13 +157,7 @@ fun SaveRouteDialog(
                             keyboardActions = KeyboardActions(
                                 onDone = {
                                     if (routeName.isNotBlank()) {
-                                        viewModel.saveRoute(routeName, routePoints)
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.save_success),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        onDismiss()
+                                        save()
                                     }
                                 }
                             ),
@@ -203,17 +220,7 @@ fun SaveRouteDialog(
                     }
 
                     Button(
-                        onClick = {
-                            if (routeName.isNotBlank()) {
-                                viewModel.saveRoute(routeName, routePoints)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.save_success),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                onDismiss()
-                            }
-                        },
+                        onClick = { if (routeName.isNotBlank()) save() },
                         enabled = routeName.isNotBlank(),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(

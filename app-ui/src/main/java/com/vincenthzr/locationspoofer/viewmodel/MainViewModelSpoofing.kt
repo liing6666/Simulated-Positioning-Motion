@@ -43,6 +43,13 @@ internal fun MainViewModel.startSpoofing() {
     viewModelScope.launch {
         _uiState.update { it.copy(isSavingConfig = true) }
 
+        // 免root模式：先确认已具备系统模拟位置权限（Shizuku 已授权时自动授予）
+        if (!ensureNoRootModeReady()) {
+            settingsRepository.isSpoofingActive = false
+            _uiState.update { it.copy(isSavingConfig = false, isSpoofingActive = false) }
+            return@launch
+        }
+
         if (state.mockWifi && !hasLocalWifiWithin50m(lat, lng)) {
             fetchWifiFromWigleSync(lat, lng)
         }
@@ -132,6 +139,21 @@ internal suspend fun MainViewModel.startStaticSpoofingExactly(
  */
 
 internal suspend fun MainViewModel.restartHookedAppsSilently() {
+    if (_uiState.value.isNoRootMode) {
+        // 免root模式：仅 Shizuku 就绪时用 shell 权限强停目标应用；手动模拟位置模式没有此能力
+        if (_uiState.value.isShizukuReady) {
+            val targets = settingsRepository.getSystemHookPackages()
+                .filter { it.isNotBlank() && it != context.packageName }
+            if (targets.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    targets.forEach { pkg ->
+                        com.vincenthzr.locationspoofer.utils.ShizukuBridge.forceStop(pkg)
+                    }
+                }
+            }
+        }
+        return
+    }
     if (!BuildConfig.GLOBAL_SCHEME) {
         // 非全局方案：重启 LSPosed 作用域里勾选的全部 App（包括承担融合定位的 GMS）
         val apps = lsposedManager.getHookedApps(context)
@@ -172,11 +194,10 @@ internal fun MainViewModel.stopSpoofing() {
     locationSyncJob?.cancel()
     locationSyncJob = null
     motionController.onStopped()
+    _uiState.update { it.copy(isSpoofingActive = false) }
     viewModelScope.launch {
+        // 直接结束模拟：撤销 Xposed 端配置并停止前台服务，定位立即回到原机
         locationRepository.stopSpoofing(context)
-        _uiState.update {
-            it.copy(isSpoofingActive = false)
-        }
     }
 }
 

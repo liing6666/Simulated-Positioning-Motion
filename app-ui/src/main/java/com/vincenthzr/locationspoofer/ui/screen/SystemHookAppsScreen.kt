@@ -65,6 +65,8 @@ private enum class SystemHookFilterTab {
 fun SystemHookAppsScreen(
     viewModel: MainViewModel,
     uiState: AppState,
+    /** 免root模式下复用同一套应用列表作为"Shizuku 强制停止目标应用"选择页 */
+    noRootMode: Boolean = false,
     onBack: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -146,13 +148,19 @@ fun SystemHookAppsScreen(
 
                 Column {
                     Text(
-                        text = stringResource(R.string.system_hook_apps_title),
+                        text = stringResource(
+                            if (noRootMode) R.string.shizuku_target_apps_title
+                            else R.string.system_hook_apps_title
+                        ),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = stringResource(R.string.system_hook_apps_subtitle),
+                        text = stringResource(
+                            if (noRootMode) R.string.shizuku_target_apps_subtitle
+                            else R.string.system_hook_apps_subtitle
+                        ),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
                     )
@@ -181,13 +189,18 @@ fun SystemHookAppsScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = stringResource(R.string.system_hook_apps_warning),
+                        text = stringResource(
+                            if (noRootMode) R.string.shizuku_target_apps_warning
+                            else R.string.system_hook_apps_warning
+                        ),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
                     )
                 }
             }
 
+            // 全局模拟模式切换卡片：仅 Root 全局方案显示；免root模式只选强停目标
+            if (!noRootMode) {
             // 全局模拟模式切换卡片
             Box(
                 modifier = Modifier
@@ -286,6 +299,7 @@ fun SystemHookAppsScreen(
                         }
                     }
                 }
+            }
             }
 
             // 搜索胶囊栏

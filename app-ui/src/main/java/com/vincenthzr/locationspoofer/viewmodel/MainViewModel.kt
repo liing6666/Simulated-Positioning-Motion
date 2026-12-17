@@ -54,6 +54,14 @@ class MainViewModel(
     /** 本次路线是否已经发过"跑完"提醒，避免每秒重复触发 */
     internal var routeCompletionNotified = false
 
+    /**
+     * 正在编辑的已保存路线主键；null 表示当前路线是新建的。
+     * 编辑后保存会覆盖这条记录，而不是再插入一条重复路线。
+     */
+    internal var editingRouteId: Long? = null
+    /** 编辑中的路线名称，用于在界面上提示"正在编辑 xxx" */
+    internal var editingRouteName: String? = null
+
     val collectionRoutes = environmentDao.observeCollectionRoutes().distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -107,6 +115,7 @@ class MainViewModel(
             mockCell = settingsRepository.mockCell,
             mockBluetooth = settingsRepository.mockBluetooth,
             enableJitter = settingsRepository.enableJitter,
+            campusMode = settingsRepository.campusMode,
             restartAppsOnSpoof = settingsRepository.restartAppsOnSpoof,
             altitudeInput = settingsRepository.altitude,
             altitudeVariationM = settingsRepository.altitudeVariationM,
@@ -127,6 +136,11 @@ class MainViewModel(
 
     init {
         initialize()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        com.vincenthzr.locationspoofer.utils.ShizukuBridge.stopObserving()
     }
 
     data class ClusterData(

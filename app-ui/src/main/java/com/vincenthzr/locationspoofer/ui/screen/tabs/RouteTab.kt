@@ -56,6 +56,7 @@ import com.vincenthzr.locationspoofer.ui.theme.AccentOrange
 import com.vincenthzr.locationspoofer.ui.theme.noRippleClickable
 import com.vincenthzr.locationspoofer.ui.components.MapCoverageHelper
 import com.vincenthzr.locationspoofer.viewmodel.prepareRouteSimulationOptions
+import com.vincenthzr.locationspoofer.viewmodel.setCampusMode
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
 import com.vincenthzr.locationspoofer.viewmodel.setAltitude
 import com.vincenthzr.locationspoofer.viewmodel.setAltitudeVariation
@@ -63,10 +64,13 @@ import com.vincenthzr.locationspoofer.viewmodel.setCadenceFluctuationPct
 import com.vincenthzr.locationspoofer.viewmodel.setSpeedFluctuationPct
 import com.vincenthzr.locationspoofer.viewmodel.setGradeSensitivity
 import com.vincenthzr.locationspoofer.viewmodel.setRouteLoops
+import com.vincenthzr.locationspoofer.viewmodel.rerollRouteStart
+import com.vincenthzr.locationspoofer.viewmodel.clearRandomStart
 import com.vincenthzr.locationspoofer.viewmodel.setMotionFluctuationEnabled
 import com.vincenthzr.locationspoofer.viewmodel.setSpeedRampSec
 import com.vincenthzr.locationspoofer.viewmodel.ManageDataViewModel
 import com.vincenthzr.locationspoofer.viewmodel.addRoutePoint
+import com.vincenthzr.locationspoofer.viewmodel.clearRouteEditing
 import com.vincenthzr.locationspoofer.viewmodel.fetchCurrentLocation
 import com.vincenthzr.locationspoofer.viewmodel.finishSelectingPoints
 import com.vincenthzr.locationspoofer.viewmodel.isDomesticEnvironment
@@ -491,11 +495,26 @@ fun RouteTab(
                         viewModel.restartSelectingPoints()
                     },
                     onSaveRoute = { showSaveRouteDialog = true },
+                    editingRouteName = viewModel.editingRouteName,
+                    onCancelEditing = {
+                        // 放弃编辑：回到未编辑状态，路线点保留，保存时会另存为新路线
+                        viewModel.clearRouteEditing()
+                    },
                     onStartPlanning = { viewModel.prepareRouteSimulationOptions { showConfigDialog = true } },
                     onStopRoute = {
                         viewModel.stopRoutePlanning()
                     },
                     onBeginRun = { viewModel.beginRouteRun() },
+                    onRandomStart = {
+                        if (!viewModel.rerollRouteStart()) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.route_random_start_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onClearRandomStart = { viewModel.clearRandomStart() },
                     searchBar = if (stage == RoutePlanStage.IDLE || stage == RoutePlanStage.SELECTING) {
                         { barModifier ->
                             if (!searchActive) {
@@ -631,6 +650,7 @@ fun RouteTab(
             onToggleCell = viewModel::toggleMockCell,
             onToggleBluetooth = viewModel::toggleMockBluetooth,
             onToggleJitter = viewModel::toggleEnableJitter,
+            onCampusModeChange = viewModel::setCampusMode,
             onAltitudeChange = viewModel::setAltitude,
             onAltitudeVariationChange = viewModel::setAltitudeVariation,
             onSpeedFluctuationChange = viewModel::setSpeedFluctuationPct,
@@ -687,6 +707,7 @@ fun RouteTab(
         SaveRouteDialog(
             routePoints = routePoints,
             viewModel = viewModel,
+            editingName = viewModel.editingRouteName,
             onDismiss = { showSaveRouteDialog = false }
         )
     }

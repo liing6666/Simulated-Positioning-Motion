@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +41,14 @@ fun RouteBottomPanel(
     onStartPlanning: () -> Unit,
     onStopRoute: () -> Unit,
     onBeginRun: () -> Unit = {},
+    /** 正在编辑的已保存路线名称；非空时在选点面板上提示 */
+    editingRouteName: String? = null,
+    /** 退出编辑态（不保存改动） */
+    onCancelEditing: () -> Unit = {},
+    /** 换一个随机起点（闭环路线才能用） */
+    onRandomStart: () -> Unit = {},
+    /** 恢复用户画的原始起点 */
+    onClearRandomStart: () -> Unit = {},
     searchBar: (@Composable (Modifier) -> Unit)? = null
 ) {
     Box(
@@ -69,6 +78,29 @@ fun RouteBottomPanel(
                 Box(modifier = Modifier.padding(14.dp)) {
                     when (stage) {
                         RoutePlanStage.IDLE, RoutePlanStage.SELECTING -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // 编辑已有路线时提示正在改哪一条，避免和"新建路线"混淆
+                            if (editingRouteName != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        stringResource(R.string.route_editing_badge, editingRouteName),
+                                        fontSize = 12.sp,
+                                        color = AccentBlue,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = onCancelEditing) {
+                                        Text(
+                                            stringResource(R.string.cancel),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -124,14 +156,70 @@ fun RouteBottomPanel(
                                     )
                                 }
                             }
+                            }
                         }
 
                         RoutePlanStage.READY -> {
-                            Row(
+                            // 外层 Box 只能有一个 DIRECT 子节点，两个并列会被叠在一起互相挡住点击
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
                             ) {
+                                val canRandomize = remember(routePoints, uiState.campusMode) {
+                                    com.vincenthzr.locationspoofer.utils.RouteStart.canRandomize(
+                                        routePoints.map {
+                                            com.vincenthzr.locationspoofer.utils.CoordinateUtils.LatLng(it.lat, it.lng)
+                                        },
+                                        uiState.campusMode
+                                    )
+                                }
+                                if (canRandomize) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Shuffle,
+                                            null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = AccentBlue
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = if (uiState.routeStartIndex > 0) {
+                                                stringResource(R.string.route_random_start_on, uiState.routeStartIndex + 1)
+                                            } else {
+                                                stringResource(R.string.route_random_start_hint)
+                                            },
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = onRandomStart) {
+                                            Text(
+                                                stringResource(R.string.route_random_start_action),
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        if (uiState.routeStartIndex > 0) {
+                                            TextButton(onClick = onClearRandomStart) {
+                                                Text(
+                                                    stringResource(R.string.route_random_start_reset),
+                                                    fontSize = 12.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                 OutlinedButton(
                                     onClick = onRestartSelecting,
                                     modifier = Modifier
@@ -198,6 +286,7 @@ fun RouteBottomPanel(
                                         maxLines = 1
                                     )
                                 }
+                            }
                             }
                         }
 

@@ -198,22 +198,24 @@ fun FeaturesTab(
                     )
                 }
 
-                // 3. 配置应用坐标系
-                item {
-                    AppCoordinateConfigCard(
-                        isDark = isDark,
-                        onClick = onNavigateToCoordinate
-                    )
-                }
-
-                // 4. 系统级模拟（全局 / 指定应用），仅全局方案
-                if (BuildConfig.GLOBAL_SCHEME) {
+                // 3. 配置应用坐标系 / 4. 系统级模拟：依赖 Hook，免root模式下不生效，隐藏入口
+                if (!uiState.isNoRootMode) {
                     item {
-                        SystemHookAppsConfigCard(
-                            uiState = uiState,
+                        AppCoordinateConfigCard(
                             isDark = isDark,
-                            onClick = onNavigateToSystemHookApps
+                            onClick = onNavigateToCoordinate
                         )
+                    }
+
+                    // 系统级模拟（全局 / 指定应用），仅全局方案
+                    if (BuildConfig.GLOBAL_SCHEME) {
+                        item {
+                            SystemHookAppsConfigCard(
+                                uiState = uiState,
+                                isDark = isDark,
+                                onClick = onNavigateToSystemHookApps
+                            )
+                        }
                     }
                 }
 

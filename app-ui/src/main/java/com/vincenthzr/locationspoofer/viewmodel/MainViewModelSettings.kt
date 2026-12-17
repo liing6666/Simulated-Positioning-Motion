@@ -60,6 +60,7 @@ internal fun MainViewModel.initialize() {
             it.copy(
                 isInitializing = false,
                 hasRootAccess = root,
+                isNoRootMode = !root,
                 isSpoofingActive = settingsRepository.isSpoofingActive,
                 latitudeInput = restoredPosition?.first ?: it.latitudeInput,
                 longitudeInput = restoredPosition?.second ?: it.longitudeInput,
@@ -67,8 +68,7 @@ internal fun MainViewModel.initialize() {
                 amapApiKey = settingsRepository.getAmapApiKey(),
                 baiduApiKey = settingsRepository.getBaiduApiKey(),
                 googleApiKey = settingsRepository.getGoogleApiKey(),
-                appSha1 = getAppSignatureSHA1(),
-                checkBetaUpdates = settingsRepository.checkBetaUpdates
+                appSha1 = getAppSignatureSHA1()
             )
         }
         if (restoredPosition == null) {
@@ -76,6 +76,12 @@ internal fun MainViewModel.initialize() {
         }
         withContext(Dispatchers.Main) { evaluateMockCapabilities() }
     }
+
+    // Shizuku 连接 / 断开 / 授权结果变化时刷新免root模式状态（回调在主线程）
+    com.vincenthzr.locationspoofer.utils.ShizukuBridge.startObserving {
+        refreshRuntimeModeState()
+    }
+    refreshRuntimeModeState()
 
     observeMotionController()
 
@@ -124,10 +130,13 @@ internal fun MainViewModel.initialize() {
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-                com.vincenthzr.locationspoofer.data.model.SavedRoute(entity.name, points).apply {
-                    // 如果需要，动态附加 ID，或者直接使用名称进行删除
-                    // 目前 MapScreen 的 showSavedRoutesDialog 使用 route.name
-                }
+                // 带上主键与时间：编辑覆盖、按 id 删除、按时间排序都依赖它们
+                com.vincenthzr.locationspoofer.data.model.SavedRoute(
+                    name = entity.name,
+                    points = points,
+                    id = entity.id,
+                    timestamp = entity.timestamp
+                )
             }
             _uiState.update { it.copy(savedRoutes = routes) }
         }
@@ -615,15 +624,109 @@ internal fun MainViewModel.removeAppCoordinateSystem(pkg: String) {
     }
 }
 
-internal fun MainViewModel.getIgnoredVersion(): String = settingsRepository.getIgnoredVersion()
+// ================================================================ 免root模式（系统模拟位置 + Shizuku）
 
-internal fun MainViewModel.setIgnoredVersion(version: String) {
-    settingsRepository.setIgnoredVersion(version)
+/**
+ * 刷新免root模式相关状态：系统模拟位置权限、Shizuku 安装 / 连接 / 授权情况。
+ * 供 MainActivity.onResume（从开发者选项 / Shizuku 管理器返回后）与 Shizuku 状态回调调用。
+ */
+fun MainViewModel.refreshRuntimeModeState() {
+    viewModelScope.launch(Dispatchers.IO) {
+        val ctx = context.applicationContext
+        val shizuku = com.vincenthzr.locationspoofer.utils.ShizukuBridge.state(ctx)
+        val mockAllowed = com.vincenthzr.locationspoofer.utils.MockLocationSupport.isMockLocationAllowed(ctx)
+        _uiState.update {
+            it.copy(
+                isShizukuInstalled = shizuku.installed,
+                isShizukuAvailable = shizuku.binderAlive,
+                isShizukuPermissionGranted = shizuku.permissionGranted,
+                isMockLocationAllowed = mockAllowed
+            )
+        }
+    }
 }
 
-internal fun MainViewModel.setCheckBetaUpdates(enabled: Boolean) {
-    settingsRepository.checkBetaUpdates = enabled
-    _uiState.update { it.copy(checkBetaUpdates = enabled) }
+internal fun MainViewModel.requestShizukuPermission() {
+    val state = _uiState.value
+    if (!state.isShizukuInstalled) {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.shizuku_not_installed),
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+    if (!state.isShizukuAvailable) {
+        // 已安装但服务未运行：打开 Shizuku 管理器让用户先激活
+        com.vincenthzr.locationspoofer.utils.ShizukuBridge.openManager(context)
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.shizuku_not_running),
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+    if (state.isShizukuPermissionGranted) {
+        refreshRuntimeModeState()
+        return
+    }
+    com.vincenthzr.locationspoofer.utils.ShizukuBridge.requestPermission()
+}
+
+internal fun MainViewModel.openDeveloperOptions() {
+    if (!com.vincenthzr.locationspoofer.utils.MockLocationSupport.openDeveloperOptions(context)) {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.open_developer_options_failed),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+}
+
+internal fun MainViewModel.openShizukuManager() {
+    if (!com.vincenthzr.locationspoofer.utils.ShizukuBridge.openManager(context)) {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.shizuku_not_installed),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+}
+
+internal fun MainViewModel.openRepoUrl() {
+    try {
+        context.startActivity(
+            android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(com.vincenthzr.locationspoofer.utils.RepoInfo.URL)
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (t: Throwable) {
+        android.widget.Toast.makeText(
+            context,
+            com.vincenthzr.locationspoofer.utils.RepoInfo.URL,
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+}
+
+internal fun MainViewModel.dismissMockLocationSetupDialog() {
+    _uiState.update { it.copy(showMockLocationSetupDialog = false) }
+}
+
+/**
+ * 免root模式开始模拟前调用：确保系统模拟位置权限已就绪（Shizuku 已授权时自动 appops 授权）。
+ * 未就绪时弹出引导对话框并返回 false，调用方应中止本次开始模拟。
+ * Root 模式直接返回 true，不改变原流程。
+ */
+internal suspend fun MainViewModel.ensureNoRootModeReady(): Boolean {
+    if (!_uiState.value.isNoRootMode) return true
+    val ready = com.vincenthzr.locationspoofer.utils.NoRootModeSupport.prepareForStart(context)
+    refreshRuntimeModeState()
+    if (!ready) {
+        _uiState.update { it.copy(showMockLocationSetupDialog = true) }
+    }
+    return ready
 }
 
 internal fun MainViewModel.handleSpoofingIntent(intent: SpoofingIntent) {

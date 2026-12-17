@@ -67,7 +67,6 @@ import com.amap.api.services.poisearch.PoiSearch
 import androidx.compose.ui.res.stringResource
 import com.vincenthzr.locationspoofer.ui.R
 import com.vincenthzr.locationspoofer.data.model.AppState
-import com.vincenthzr.locationspoofer.data.model.GithubRelease
 import com.vincenthzr.locationspoofer.data.model.SavedLocation
 import com.vincenthzr.locationspoofer.data.model.WifiLoadStatus
 import com.vincenthzr.locationspoofer.ui.components.AppMapView

@@ -30,6 +30,8 @@ import com.vincenthzr.locationspoofer.data.model.SimMode
 import com.vincenthzr.locationspoofer.ui.screen.AltitudeSettingsCard
 import com.vincenthzr.locationspoofer.ui.screen.MotionFluctuationCard
 import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
+import com.vincenthzr.locationspoofer.ui.theme.AccentOrange
+import com.vincenthzr.locationspoofer.utils.CampusRules
 import java.util.Locale
 
 @Composable
@@ -49,6 +51,7 @@ fun RouteConfigDialog(
     onToggleCell: () -> Unit = {},
     onToggleBluetooth: () -> Unit = {},
     onToggleJitter: () -> Unit = {},
+    onCampusModeChange: (Boolean) -> Unit = {},
     onAltitudeChange: (String) -> Unit = {},
     onAltitudeVariationChange: (Int) -> Unit = {},
     onSpeedFluctuationChange: (Int) -> Unit = {},
@@ -318,7 +321,8 @@ fun RouteConfigDialog(
                         }
                     }
 
-                    // 步频与计步模拟卡片
+                    // 校园跑兼容模式：把配速锁进有效窗口、收小抖动、自动闭环、每圈错开，
+                    // 避免运动世界把轨迹段标成红色
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -328,144 +332,216 @@ fun RouteConfigDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        stringResource(R.string.step_cadence_simulation),
-                                        fontSize = 14.sp,
+                                        stringResource(R.string.campus_mode_title),
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        stringResource(R.string.step_cadence_simulation_desc),
-                                        fontSize = 11.5.sp,
+                                        stringResource(R.string.campus_mode_desc),
+                                        fontSize = 10.5.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                                     )
                                 }
                                 Switch(
-                                    checked = uiState.enableStepSimulation,
-                                    onCheckedChange = onEnableStepSimulationChange,
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = AccentBlue
-                                    )
+                                    checked = uiState.campusMode,
+                                    onCheckedChange = onCampusModeChange
                                 )
                             }
+                            val nominalSpeed = if (uiState.routeSimMode == SimMode.CUSTOM) {
+                                uiState.customSpeedMs
+                            } else {
+                                uiState.routeSimMode.speedMs
+                            }
+                            if (uiState.campusMode && nominalSpeed > 0.0) {
+                                val effective = CampusRules.clampSpeed(nominalSpeed)
+                                val clamped = kotlin.math.abs(effective - nominalSpeed) > 0.05
+                                Text(
+                                    text = if (clamped) {
+                                        stringResource(
+                                            R.string.campus_mode_clamped,
+                                            CampusRules.paceLabel(nominalSpeed),
+                                            CampusRules.paceLabel(effective)
+                                        )
+                                    } else {
+                                        stringResource(
+                                            R.string.campus_mode_effective_pace,
+                                            CampusRules.paceLabel(effective)
+                                        )
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = if (clamped) AccentOrange else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                )
+                            }
+                        }
+                    }
 
-                            if (uiState.enableStepSimulation) {
-                                // 步频模式切换：自适应 vs 固定步频
+                    // 步频与计步模拟卡片：免root模式无法 Hook 传感器，隐藏并给出说明
+                    if (uiState.isNoRootMode) {
+                        Text(
+                            text = stringResource(R.string.no_root_limitation_note),
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
+                            color = AccentOrange
+                        )
+                    } else {
+                        // 步频与计步模拟卡片
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (uiState.isAutoCadence) AccentBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                            alpha = 0.5f
-                                        ),
-                                        border = if (uiState.isAutoCadence) BorderStroke(
-                                            1.dp,
-                                            AccentBlue
-                                        ) else null,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { onIsAutoCadenceChange(true) }
-                                    ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            stringResource(R.string.smart_adaptive_cadence),
-                                            fontSize = 12.sp,
-                                            fontWeight = if (uiState.isAutoCadence) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (uiState.isAutoCadence) AccentBlue else MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp)
+                                            stringResource(R.string.step_cadence_simulation),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            stringResource(R.string.step_cadence_simulation_desc),
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                                         )
                                     }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (!uiState.isAutoCadence) AccentBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                            alpha = 0.5f
-                                        ),
-                                        border = if (!uiState.isAutoCadence) BorderStroke(
-                                            1.dp,
-                                            AccentBlue
-                                        ) else null,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { onIsAutoCadenceChange(false) }
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.custom_fixed_cadence),
-                                            fontSize = 12.sp,
-                                            fontWeight = if (!uiState.isAutoCadence) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (!uiState.isAutoCadence) AccentBlue else MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp)
+                                    Switch(
+                                        checked = uiState.enableStepSimulation,
+                                        onCheckedChange = onEnableStepSimulationChange,
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = AccentBlue
                                         )
-                                    }
+                                    )
                                 }
 
-                                if (!uiState.isAutoCadence) {
-                                    var cadenceSlider by remember(uiState.stepCadenceSpm) {
-                                        mutableFloatStateOf(
-                                            uiState.stepCadenceSpm.toFloat()
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                                if (uiState.enableStepSimulation) {
+                                    // 步频模式切换：自适应 vs 固定步频
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (uiState.isAutoCadence) AccentBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                                alpha = 0.5f
+                                            ),
+                                            border = if (uiState.isAutoCadence) BorderStroke(
+                                                1.dp,
+                                                AccentBlue
+                                            ) else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onIsAutoCadenceChange(true) }
                                         ) {
                                             Text(
-                                                stringResource(R.string.set_cadence),
+                                                stringResource(R.string.smart_adaptive_cadence),
                                                 fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                            )
-                                            Text(
-                                                "${cadenceSlider.toInt()} 步/分 (约 ${
-                                                    String.format(
-                                                        Locale.US,
-                                                        "%.1f",
-                                                        cadenceSlider / 60.0
-                                                    )
-                                                } 步/秒)",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = AccentBlue
+                                                fontWeight = if (uiState.isAutoCadence) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (uiState.isAutoCadence) AccentBlue else MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 6.dp)
                                             )
                                         }
-                                        Slider(
-                                            value = cadenceSlider,
-                                            onValueChange = {
-                                                cadenceSlider = it
-                                                onStepCadenceChange(it.toInt())
-                                            },
-                                            valueRange = 60f..240f,
-                                            steps = 179,
-                                            colors = SliderDefaults.colors(
-                                                thumbColor = AccentBlue,
-                                                activeTrackColor = AccentBlue,
-                                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (!uiState.isAutoCadence) AccentBlue.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                                alpha = 0.5f
+                                            ),
+                                            border = if (!uiState.isAutoCadence) BorderStroke(
+                                                1.dp,
+                                                AccentBlue
+                                            ) else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onIsAutoCadenceChange(false) }
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.custom_fixed_cadence),
+                                                fontSize = 12.sp,
+                                                fontWeight = if (!uiState.isAutoCadence) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (!uiState.isAutoCadence) AccentBlue else MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 6.dp)
                                             )
+                                        }
+                                    }
+
+                                    if (!uiState.isAutoCadence) {
+                                        var cadenceSlider by remember(uiState.stepCadenceSpm) {
+                                            mutableFloatStateOf(
+                                                uiState.stepCadenceSpm.toFloat()
+                                            )
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    stringResource(R.string.set_cadence),
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                                )
+                                                Text(
+                                                    "${cadenceSlider.toInt()} 步/分 (约 ${
+                                                        String.format(
+                                                            Locale.US,
+                                                            "%.1f",
+                                                            cadenceSlider / 60.0
+                                                        )
+                                                    } 步/秒)",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AccentBlue
+                                                )
+                                            }
+                                            Slider(
+                                                value = cadenceSlider,
+                                                onValueChange = {
+                                                    cadenceSlider = it
+                                                    onStepCadenceChange(it.toInt())
+                                                },
+                                                valueRange = 60f..240f,
+                                                steps = 179,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = AccentBlue,
+                                                    activeTrackColor = AccentBlue,
+                                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            stringResource(R.string.smart_cadence_hint),
+                                            fontSize = 11.sp,
+                                            color = AccentBlue.copy(alpha = 0.85f),
+                                            modifier = Modifier.padding(horizontal = 2.dp)
                                         )
                                     }
-                                } else {
-                                    Text(
-                                        stringResource(R.string.smart_cadence_hint),
-                                        fontSize = 11.sp,
-                                        color = AccentBlue.copy(alpha = 0.85f),
-                                        modifier = Modifier.padding(horizontal = 2.dp)
-                                    )
                                 }
                             }
                         }
@@ -476,7 +552,13 @@ fun RouteConfigDialog(
                         loops = uiState.routeLoops,
                         onChange = onLoopsChange,
                         routePoints = uiState.routePoints,
-                        speedMs = uiState.routeSimMode.speedMs
+                        speedMs = if (uiState.routeSimMode == SimMode.CUSTOM) {
+                            uiState.customSpeedMs
+                        } else {
+                            uiState.routeSimMode.speedMs
+                        },
+                        campusMode = uiState.campusMode,
+                        randomStartActive = uiState.routeStartIndex > 0
                     )
 
                     // 速度与步频起伏（放在步频与计步模拟下方），带总开关
@@ -585,21 +667,24 @@ fun RouteConfigDialog(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
 
-                    if (uiState.canMockWifi || uiState.wigleToken.isNotBlank()) RouteEnvToggleRow(
-                        title = stringResource(R.string.mock_wifi_data),
-                        checked = uiState.mockWifi,
-                        onCheckedChange = { onToggleWifi() }
-                    )
-                    if (uiState.canMockCell || uiState.opencellidToken.isNotBlank()) RouteEnvToggleRow(
-                        title = stringResource(R.string.mock_cell_data),
-                        checked = uiState.mockCell,
-                        onCheckedChange = { onToggleCell() }
-                    )
-                    if (uiState.canMockBluetooth) RouteEnvToggleRow(
-                        title = stringResource(R.string.mock_bluetooth_data),
-                        checked = uiState.mockBluetooth,
-                        onCheckedChange = { onToggleBluetooth() }
-                    )
+                    // 免root模式不支持 Wi-Fi / 基站 / 蓝牙伪装，只保留定位抖动开关
+                    if (!uiState.isNoRootMode) {
+                        if (uiState.canMockWifi || uiState.wigleToken.isNotBlank()) RouteEnvToggleRow(
+                            title = stringResource(R.string.mock_wifi_data),
+                            checked = uiState.mockWifi,
+                            onCheckedChange = { onToggleWifi() }
+                        )
+                        if (uiState.canMockCell || uiState.opencellidToken.isNotBlank()) RouteEnvToggleRow(
+                            title = stringResource(R.string.mock_cell_data),
+                            checked = uiState.mockCell,
+                            onCheckedChange = { onToggleCell() }
+                        )
+                        if (uiState.canMockBluetooth) RouteEnvToggleRow(
+                            title = stringResource(R.string.mock_bluetooth_data),
+                            checked = uiState.mockBluetooth,
+                            onCheckedChange = { onToggleBluetooth() }
+                        )
+                    }
                     RouteEnvToggleRow(
                         title = stringResource(R.string.enable_slight_jitter),
                         subtitle = stringResource(R.string.enable_slight_jitter_desc),
@@ -607,18 +692,20 @@ fun RouteConfigDialog(
                         onCheckedChange = { onToggleJitter() }
                     )
 
-                    OutlinedTextField(
-                        value = uiState.satelliteCountInput,
-                        onValueChange = onSatelliteCountChange,
-                        label = { Text(stringResource(R.string.satellite_count), fontSize = 12.sp) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AccentBlue,
-                            focusedLabelColor = AccentBlue
+                    if (!uiState.isNoRootMode) {
+                        OutlinedTextField(
+                            value = uiState.satelliteCountInput,
+                            onValueChange = onSatelliteCountChange,
+                            label = { Text(stringResource(R.string.satellite_count), fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AccentBlue,
+                                focusedLabelColor = AccentBlue
+                            )
                         )
-                    )
+                    }
 
                 }
                 // 固定启动按钮，设置内容独立滚动。

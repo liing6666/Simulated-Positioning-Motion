@@ -1,6 +1,7 @@
 package com.vincenthzr.locationspoofer.progress
 
 import android.content.Context
+import com.vincenthzr.locationspoofer.utils.RepoInfo
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +51,8 @@ class AdaptationProgressSource(context: Context) {
     private companion object {
         const val FILE_NAME = "ADAPTATION_PROGRESS.md"
         val REMOTE_URLS = listOf(
-            "https://raw.githubusercontent.com/liming2500/LocationSpoofer/main/$FILE_NAME",
-            "https://cdn.jsdelivr.net/gh/liming2500/LocationSpoofer@main/$FILE_NAME"
+            RepoInfo.RAW_MAIN + FILE_NAME,
+            RepoInfo.JSDELIVR_MAIN + FILE_NAME
         )
         val client: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)

@@ -75,6 +75,21 @@ data class AppState(
     val isLanguageSet: Boolean = true, // 默认为 true，以避免在不需要时发生闪烁
     val currentLanguage: String = "",
     val hasRootAccess: Boolean = false,
+    /**
+     * 无 Root 权限时进入免root模式：改用 Android 系统的模拟位置 provider 注入定位。
+     * 有 Root 时保持原有 LSPosed 流程不变。
+     */
+    val isNoRootMode: Boolean = false,
+    /** Shizuku 管理器是否已安装 */
+    val isShizukuInstalled: Boolean = false,
+    /** Shizuku 服务是否已连接（已激活运行） */
+    val isShizukuAvailable: Boolean = false,
+    /** 本应用是否已获得 Shizuku 授权 */
+    val isShizukuPermissionGranted: Boolean = false,
+    /** 系统是否已允许本应用提供模拟位置：true 已授权 / false 未授权 / null 无法查询 */
+    val isMockLocationAllowed: Boolean? = null,
+    /** 免root模式启动前缺少模拟位置权限时弹出的引导对话框 */
+    val showMockLocationSetupDialog: Boolean = false,
     val rootSolution: RootSolution = RootSolution.AUTO,
     val vendorScheme: VendorScheme = VendorScheme.AUTO,
     val debugDumpSystemServices: Boolean = false,
@@ -124,6 +139,13 @@ data class AppState(
     val customSpeedMs: Double = 3.0,
     /** 循环圈数，0 表示不限 */
     val routeLoops: Int = 0,
+    /**
+     * 随机起点的**顶点序号**（`routePoints` 中的下标），0 = 用原始起点。
+     *
+     * 只记录序号而不是直接替换 `routePoints`，是为了让「重新选点 / 保存」仍然拿原始
+     * 路线。真正开始跑步时才把序号换算成旋转后的点表（见 `randomizedRoutePoints()`）。
+     */
+    val routeStartIndex: Int = 0,
     /** 跑完提醒：通知栏 / 声音 / 震动 */
     val completedNotifyEnabled: Boolean = true,
     val completedSoundEnabled: Boolean = true,
@@ -180,6 +202,8 @@ data class AppState(
     val mockCell: Boolean = true,
     val mockBluetooth: Boolean = true,
     val enableJitter: Boolean = true,
+    /** 校园跑兼容模式：配速锁有效窗口、小抖动、自动闭环、每圈错开（默认开启） */
+    val campusMode: Boolean = true,
     val restartAppsOnSpoof: Boolean = true,
     val altitudeInput: String = "0.0",
     val altitudeVariationM: Int = AltitudeModel.DEFAULT_VARIATION_M,
@@ -190,8 +214,9 @@ data class AppState(
 
     // 锁定选中的本地采集点位
     val pinnedCollectedLocationId: Long? = null,
-    val pinnedLocationName: String? = null,
-
-    // 是否接收测试版更新 (Beta 通道)
-    val checkBetaUpdates: Boolean = false
-)
+    val pinnedLocationName: String? = null
+) {
+    /** 免root模式下当前是否由 Shizuku 自动管理模拟位置权限与重启目标应用 */
+    val isShizukuReady: Boolean
+        get() = isNoRootMode && isShizukuAvailable && isShizukuPermissionGranted
+}

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,15 +46,14 @@ import com.vincenthzr.locationspoofer.progress.AdaptationProgressSource
 import com.vincenthzr.locationspoofer.vendor.VendorProfile
 import com.vincenthzr.locationspoofer.ui.screen.FooterLinks
 import com.vincenthzr.locationspoofer.ui.screen.LANGUAGES
-import com.vincenthzr.locationspoofer.ui.screen.UpdateCheckCard
-import com.vincenthzr.locationspoofer.ui.screen.isNewerVersion
+import com.vincenthzr.locationspoofer.ui.screen.RepoUpdateCard
 import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
 import com.vincenthzr.locationspoofer.ui.theme.AccentGreen
 import com.vincenthzr.locationspoofer.ui.theme.AccentOrange
 import com.vincenthzr.locationspoofer.ui.theme.AppColors
 import com.vincenthzr.locationspoofer.ui.theme.noRippleClickable
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
-import com.vincenthzr.locationspoofer.viewmodel.UpdateUiState
+import com.vincenthzr.locationspoofer.viewmodel.RepoUpdateUiState
 import com.vincenthzr.locationspoofer.viewmodel.getSavedLanguage
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 
@@ -61,29 +61,21 @@ import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 fun InfoTab(
     viewModel: MainViewModel,
     uiState: AppState,
-    updateUiState: UpdateUiState? = null,
+    repoUpdateState: RepoUpdateUiState? = null,
     tabBarHeight: Dp = 90.dp,
-    onNavigateToUpdate: () -> Unit = {},
+    onRefreshRepoUpdate: () -> Unit = {},
+    onOpenRepo: () -> Unit = {},
     onNavigateToLanguage: () -> Unit = {},
     onNavigateToMapEngine: () -> Unit = {},
     onNavigateToSignatureAuth: () -> Unit = {},
     onNavigateToRootDiagnostics: () -> Unit = {},
+    onNavigateToRunMode: () -> Unit = {},
     onNavigateToVendorScheme: () -> Unit = {},
     onNavigateToMotionRealism: () -> Unit = {},
     onNavigateToBackgroundKeepAlive: () -> Unit = {},
     onNavigateToEnvTokens: () -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
-
-    val currentVersion = BuildConfig.VERSION_NAME
-    val targetReleases = remember(updateUiState?.releases, uiState.checkBetaUpdates) {
-        val list = updateUiState?.releases ?: emptyList()
-        if (uiState.checkBetaUpdates) list else list.filter { !it.isPrerelease }
-    }
-    val latestRelease = targetReleases.firstOrNull()
-    val hasNewVersion = remember(targetReleases) {
-        latestRelease != null && isNewerVersion(latestRelease.versionName, currentVersion)
-    }
 
     // 获取当前生效的语言名称
     val defaultLangText = stringResource(R.string.default_language)
@@ -205,13 +197,13 @@ fun InfoTab(
                 }
             }
 
-            // 1. 软件更新卡片
+            // 1. 仓库最新更新时间（不再检查/下载更新包，只展示 GitHub 仓库最近一次推送时间）
             item {
-                UpdateCheckCard(
+                RepoUpdateCard(
                     isDark = isDark,
-                    hasNewVersion = hasNewVersion,
-                    newVersionName = if (hasNewVersion) latestRelease?.versionName else null,
-                    onCheckClick = onNavigateToUpdate
+                    repoUpdate = repoUpdateState,
+                    onRefresh = onRefreshRepoUpdate,
+                    onOpenRepo = onOpenRepo
                 )
             }
 
@@ -224,6 +216,20 @@ fun InfoTab(
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Column {
+                        // 免root模式：显示运行模式入口（Root 模式下保持原有设置项不变）
+                        if (uiState.isNoRootMode) {
+                            SettingsEntryRow(
+                                icon = Icons.Rounded.Tune,
+                                tint = AccentGreen,
+                                title = stringResource(R.string.run_mode_title),
+                                previewChip = stringResource(
+                                    if (uiState.isShizukuReady) R.string.run_mode_shizuku
+                                    else R.string.run_mode_mock
+                                ),
+                                onClick = onNavigateToRunMode
+                            )
+                            SettingsEntryDivider()
+                        }
                         SettingsEntryRow(
                             icon = Icons.Rounded.Language,
                             tint = AccentBlue,
@@ -254,30 +260,33 @@ fun InfoTab(
                             title = stringResource(R.string.env_and_signature),
                             onClick = onNavigateToSignatureAuth
                         )
-                        SettingsEntryDivider()
-                        SettingsEntryRow(
-                            icon = Icons.Rounded.Shield,
-                            tint = AccentBlue,
-                            title = stringResource(R.string.root_solution_title),
-                            onClick = onNavigateToRootDiagnostics
-                        )
-                        SettingsEntryDivider()
-                        // 本机适配状态 + 厂商适配方案（仅全局方案可选），完整进度在它的二级页面
-                        SettingsEntryRow(
-                            icon = Icons.Rounded.Devices,
-                            tint = AccentGreen,
-                            title = stringResource(R.string.system_adaptation_title),
-                            previewChip = adaptationStatusChip,
-                            onClick = onNavigateToVendorScheme
-                        )
-                        SettingsEntryDivider()
-                        SettingsEntryRow(
-                            icon = Icons.Rounded.BatteryChargingFull,
-                            tint = AccentOrange,
-                            title = stringResource(R.string.background_keep_alive_title),
-                            onClick = onNavigateToBackgroundKeepAlive
-                        )
-                        SettingsEntryDivider()
+                        // Root / 系统适配 / 后台保活依赖 su，在免root模式下隐藏；Root 模式保持原有列表不变
+                        if (!uiState.isNoRootMode) {
+                            SettingsEntryDivider()
+                            SettingsEntryRow(
+                                icon = Icons.Rounded.Shield,
+                                tint = AccentBlue,
+                                title = stringResource(R.string.root_solution_title),
+                                onClick = onNavigateToRootDiagnostics
+                            )
+                            SettingsEntryDivider()
+                            // 本机适配状态 + 厂商适配方案（仅全局方案可选），完整进度在它的二级页面
+                            SettingsEntryRow(
+                                icon = Icons.Rounded.Devices,
+                                tint = AccentGreen,
+                                title = stringResource(R.string.system_adaptation_title),
+                                previewChip = adaptationStatusChip,
+                                onClick = onNavigateToVendorScheme
+                            )
+                            SettingsEntryDivider()
+                            SettingsEntryRow(
+                                icon = Icons.Rounded.BatteryChargingFull,
+                                tint = AccentOrange,
+                                title = stringResource(R.string.background_keep_alive_title),
+                                onClick = onNavigateToBackgroundKeepAlive
+                            )
+                            SettingsEntryDivider()
+                        }
                         SettingsEntryRow(
                             icon = Icons.Rounded.VpnKey,
                             tint = AccentBlue,

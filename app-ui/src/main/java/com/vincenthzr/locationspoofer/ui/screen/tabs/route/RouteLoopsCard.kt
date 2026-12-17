@@ -29,6 +29,7 @@ import com.vincenthzr.locationspoofer.data.model.RoutePoint
 import com.vincenthzr.locationspoofer.ui.R
 import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
 import com.vincenthzr.locationspoofer.ui.theme.AccentGreen
+import com.vincenthzr.locationspoofer.utils.CampusRules
 import com.vincenthzr.locationspoofer.utils.CoordinateUtils.LatLng
 import com.vincenthzr.locationspoofer.utils.RoutePath
 import java.util.Locale
@@ -45,18 +46,25 @@ fun RouteLoopsCard(
     loops: Int,
     onChange: (Int) -> Unit,
     routePoints: List<RoutePoint>,
-    speedMs: Double
+    speedMs: Double,
+    /** 校园跑兼容模式：路线几何会补闭合、速度会钳到有效窗口，估算必须用同一套规则 */
+    campusMode: Boolean = false,
+    /** 随机起点：闭环路线换出发点不改变周长，这里给一句提示，避免用户以为它影响距离 */
+    randomStartActive: Boolean = false
 ) {
     // 输入过程中保留原始文本（允许清空、允许暂时非法），失焦或输入合法数字时再提交
     var text by remember(loops) { mutableStateOf(if (loops > 0) loops.toString() else "") }
     val typed = text.trim().toIntOrNull()?.coerceIn(0, MAX_LOOPS) ?: 0
 
-    val lapDistance = remember(routePoints) {
+    val lapDistance = remember(routePoints, campusMode) {
         if (routePoints.size < 2) 0.0
-        else RoutePath(routePoints.map { LatLng(it.lat, it.lng) }).lapDistance
+        else RoutePath(routePoints.map { LatLng(it.lat, it.lng) }, campusMode).lapDistance
     }
     val totalMeters = lapDistance * typed
-    val seconds = if (speedMs > 0.0) totalMeters / speedMs else 0.0
+    // 兼容模式下实际速度被钳到有效窗口（例如步行档 1.4 m/s 会按 1.90 m/s 跑），
+    // 估算耗时用同一个值，否则"预计时间"和实跑差一大截
+    val effectiveSpeed = if (campusMode) CampusRules.clampSpeed(speedMs) else speedMs
+    val seconds = if (effectiveSpeed > 0.0) totalMeters / effectiveSpeed else 0.0
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -132,6 +140,14 @@ fun RouteLoopsCard(
                     ),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                )
+            }
+
+            if (randomStartActive && lapDistance > 0.0) {
+                Text(
+                    stringResource(R.string.route_random_start_no_effect),
+                    fontSize = 11.sp,
+                    color = AccentBlue.copy(alpha = 0.85f)
                 )
             }
         }
