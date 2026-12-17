@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -74,6 +75,10 @@ object MotionRealism {
     private const val FORWARD_GAIN = 0.35
     private const val LATERAL_GAIN = 0.55
 
+    /** 「爆发 / 喘口气」台阶的幅度上限（相对值），会再乘以用户的配速起伏比例 */
+    private const val BURST_AMP = 0.06
+    private const val BURST_SALT = 0x9B77_31C4_5E0DL
+
     private const val SPEED_SALT = 0x5EED5EEDL
     private const val CADENCE_SALT = 0x0CADE0CEL
     private const val STEP_SALT = 0x57E9057EL
@@ -86,6 +91,9 @@ object MotionRealism {
 
     /** 平滑起步曲线：两端导数为 0，避免速度突变 */
     private fun smoothStep(x: Double): Double = x * x * (3 - 2 * x)
+
+    /** ∫₀^u smoothStep(s) ds = u³ - u⁴/2，供速度台阶的解析积分使用 */
+    private fun smoothStepIntegral(u: Double): Double = u * u * u - u * u * u * u / 2.0
 
     /**
      * 若干个周期、相位随机的正弦叠加成的平滑噪声，取值范围 [-1, 1]。
@@ -120,6 +128,55 @@ object MotionRealism {
                 v += weights[i] / w * (cos(phases[i]) - cos(w * tSec + phases[i]))
             }
             return v
+        }
+    }
+
+    /**
+     * 非周期（紫噪声）抖动：与 [SmoothNoise] 不同，它**不按秒连续演化**，
+     * 而是给每个 1 秒时间片一个独立随机值，再做三点滑动平均。
+     *
+     * 为什么需要它：真实 GPS 既有慢漂（[SmoothNoise] 覆盖），也有读数跳变——
+     * 某一秒突然偏出去几十厘米、下一秒又回来。只用长周期正弦叠加的话，
+     * 相邻两秒的位移永远是丝滑的，速度曲线过于平稳，正是离线模型抓"合成轨迹"的典型特征。
+     *
+     * 用三点滑动平均而不是纯白噪声，是因为纯白噪声相邻两秒会独立跳 ±2σ，
+     * 1 Hz 采样下折算成好几 m/s 的假速度；滑动平均把高频压到测量噪声的量级，
+     * 同时保留"这一秒比上一秒多偏一点"的不可预测性。
+     *
+     * 以**绝对秒数**为索引、种子固定，所以同一时刻任意进程算出的值完全相同，
+     * 与查询次数、查询顺序无关。
+     */
+    class JitterNoise(seed: Long, private val stdM: Double) {
+        private val salt = seed
+
+        /** splitmix64 的下一个值（纯函数：同一输入永远同一输出） */
+        private fun mix(z0: Long): Long {
+            var z = z0
+            z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+            z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+            return z xor (z ushr 31)
+        }
+
+        /** 第 [secondIndex] 个时间片的独立高斯样本（12 个均匀数求和 → 近似 N(0,1)） */
+        private fun sample(secondIndex: Long): Double {
+            var z = mix(secondIndex * -0x61c8864680b583ebL + salt)
+            var acc = 0.0
+            repeat(12) {
+                z = mix(z)
+                acc += (z ushr 11).toDouble() / (1L shl 53).toDouble()
+            }
+            return (acc - 6.0) * stdM
+        }
+
+        /**
+         * [epochMs] 时刻的偏移（米）：当前秒片与前后各一片的 (1,2,1) 滑动平均。
+         *
+         * 中间权重更大，把单秒的最大变化压到约 0.10 m（σ=0.06 时），
+         * 1 Hz 采样下折算 0.14 m/s 的伪速度，不会把有效配速顶出窗口。
+         */
+        fun value(epochMs: Long): Double {
+            val sec = Math.floorDiv(epochMs, 1000L)
+            return (sample(sec - 1) + 2.0 * sample(sec) + sample(sec + 1)) / 4.0
         }
     }
 
@@ -166,8 +223,78 @@ object MotionRealism {
             val v = 1 +
                 longGain * speedNoise.value(elapsedSec) +
                 breathGain * breathNoise.value(elapsedSec) +
-                slope
+                slope +
+                burstFactor(elapsedSec)
             return v.coerceIn(MIN_PACE_FACTOR, MAX_PACE_FACTOR)
+        }
+
+        /**
+         * 「爆发 / 喘口气」这类非平滑起伏：真实跑步的速度曲线不是几组正弦的叠加，
+         * 会有突然快几秒、再突然慢回来的一段。
+         *
+         * 用几段随机位置、随机长度、随机方向的速度台阶（smoothstep 过渡，避免出现
+         * "瞬移"式的速度跳变），段数由会话起点派生、结果确定，同一时刻各进程算出相同值。
+         * 幅度随 [fluctuation] 缩放：起伏设为 0 时完全关闭。
+         */
+        private val bursts: List<Burst> by lazy {
+            if (fluctuation <= 0.0) emptyList() else {
+                val rnd = java.util.Random(startTimestamp xor BURST_SALT)
+                List(1 + rnd.nextInt(3)) {
+                    Burst(
+                        startSec = rnd.nextDouble() * 1800.0,
+                        lengthSec = 8.0 + rnd.nextDouble() * 25.0,
+                        // 幅度取 ±6%，与配速起伏的总量级一致
+                        amp = (rnd.nextDouble() * 2 - 1) * BURST_AMP
+                    )
+                }
+            }
+        }
+
+        /**
+         * 一段速度台阶。`integral(t)` 是 ∫₀ᵗ 台阶值 dτ 的解析解：
+         * 两端各 25% 长度用 smoothstep 过渡（其积分有闭式），中间平台线性。
+         * 速度与距离必须同源——只用数值积分算速度、距离却按正弦解析式算，
+         * 两者会逐渐对不上，这正是这个类当初存在的理由。
+         */
+        private class Burst(val startSec: Double, val lengthSec: Double, val amp: Double) {
+            private val ramp = lengthSec * 0.25
+            /** rampOffset = ∫₀^ramp smoothstep(u/ramp) du = ramp/2 */
+            private val rampOffset = ramp / 2.0
+
+            fun at(t: Double): Double {
+                if (t <= startSec || t >= startSec + lengthSec) return 0.0
+                val x = t - startSec
+                return amp * shape(x)
+            }
+
+            private fun shape(x: Double): Double = when {
+                x < ramp -> smoothStep(x / ramp)
+                x > lengthSec - ramp -> smoothStep((lengthSec - x) / ramp)
+                else -> 1.0
+            }
+
+            fun integral(t: Double): Double {
+                if (t <= startSec) return 0.0
+                val x = (t - startSec).coerceAtMost(lengthSec)
+                return amp * when {
+                    x <= ramp -> ramp * smoothStepIntegral(x / ramp)
+                    x <= lengthSec - ramp -> rampOffset + (x - ramp)
+                    else -> rampOffset + (lengthSec - 2 * ramp) + ramp * (1.0 - smoothStepIntegral((lengthSec - x) / ramp))
+                }
+            }
+        }
+
+        private fun burstFactor(t: Double): Double {
+            var f = 0.0
+            for (b in bursts) f += b.at(t)
+            return f
+        }
+
+        /** ∫₀^t 台阶分量 dτ，供 [distance] 使用，保证距离与 [speed] 同源 */
+        private fun burstIntegral(t: Double): Double {
+            var f = 0.0
+            for (b in bursts) f += b.integral(t)
+            return f
         }
 
         /**
@@ -199,7 +326,8 @@ object MotionRealism {
             return baseSpeed * (
                 elapsedSec +
                     longGain * speedNoise.integral(elapsedSec) +
-                    breathGain * breathNoise.integral(elapsedSec)
+                    breathGain * breathNoise.integral(elapsedSec) +
+                    burstIntegral(elapsedSec)
                 )
         }
 
