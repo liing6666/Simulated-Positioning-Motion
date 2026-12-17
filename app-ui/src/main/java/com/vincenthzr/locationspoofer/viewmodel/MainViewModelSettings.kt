@@ -11,6 +11,7 @@ import com.vincenthzr.locationspoofer.data.model.RoutePlanStage
 import com.vincenthzr.locationspoofer.data.model.AppMapType
 import com.vincenthzr.locationspoofer.data.model.MapEngine
 import com.vincenthzr.locationspoofer.data.model.RootSolution
+import com.vincenthzr.locationspoofer.data.model.RunModePreference
 import com.vincenthzr.locationspoofer.vendor.VendorScheme
 import com.vincenthzr.locationspoofer.data.model.SearchMode
 import com.vincenthzr.locationspoofer.data.state.SpoofingState
@@ -57,10 +58,21 @@ internal fun MainViewModel.initialize() {
         }
 
         _uiState.update {
+            val pref = settingsRepository.runModePreference
+            val effectiveNoRoot = RunModePreference.resolveNoRoot(
+                preference = pref,
+                hasRoot = root,
+                lsposedActive = XposedModuleStatus.isModuleActive.value,
+                bypassedFromGuide = false
+            )
+            if (!settingsRepository.isSpoofingActive) {
+                settingsRepository.noRootMode = effectiveNoRoot
+            }
             it.copy(
                 isInitializing = false,
                 hasRootAccess = root,
-                isNoRootMode = !root,
+                isNoRootMode = effectiveNoRoot,
+                runModePreference = pref,
                 isSpoofingActive = settingsRepository.isSpoofingActive,
                 latitudeInput = restoredPosition?.first ?: it.latitudeInput,
                 longitudeInput = restoredPosition?.second ?: it.longitudeInput,
@@ -108,9 +120,21 @@ internal fun MainViewModel.initialize() {
 
     viewModelScope.launch {
         XposedModuleStatus.isModuleActive.collect { active ->
+            val current = _uiState.value
+            val effectiveNoRoot = if (current.isInitializing) current.isNoRootMode
+            else RunModePreference.resolveNoRoot(
+                preference = current.runModePreference,
+                hasRoot = current.hasRootAccess,
+                lsposedActive = active,
+                bypassedFromGuide = current.isGuideBypassed
+            )
+            if (!current.isInitializing && !settingsRepository.isSpoofingActive) {
+                settingsRepository.noRootMode = effectiveNoRoot
+            }
             _uiState.update {
                 it.copy(
                     isLSPosedActive = active,
+                    isNoRootMode = if (current.isInitializing) it.isNoRootMode else effectiveNoRoot,
                     hookedApps = if (active) lsposedManager.getHookedApps(context) else emptyList()
                 )
             }
@@ -643,6 +667,59 @@ fun MainViewModel.refreshRuntimeModeState() {
                 isMockLocationAllowed = mockAllowed
             )
         }
+    }
+}
+
+/**
+ * 引导页点“以此模式进入”：本次会话按免root模式运行（即使设备有 Root 且 LSPosed 未激活）。
+ */
+fun MainViewModel.enterNoRootModeFromGuide() {
+    if (!settingsRepository.isSpoofingActive) {
+        settingsRepository.noRootMode = true
+    }
+    _uiState.update { it.copy(isGuideBypassed = true, isNoRootMode = true) }
+    refreshRuntimeModeState()
+}
+
+/**
+ * 设置页切换运行模式偏好：自动 / 强制 Root / 强制免root。
+ * 模拟进行中不允许切换（避免前台服务与当前注入方式不一致）。
+ */
+internal fun MainViewModel.setRunModePreference(preference: RunModePreference) {
+    val state = _uiState.value
+    if (state.runModePreference == preference) return
+    if (state.isSpoofingActive) {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.run_mode_switch_blocked_spoofing),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        return
+    }
+    settingsRepository.runModePreference = preference
+    val effectiveNoRoot = RunModePreference.resolveNoRoot(
+        preference = preference,
+        hasRoot = state.hasRootAccess,
+        lsposedActive = state.isLSPosedActive,
+        bypassedFromGuide = false
+    )
+    settingsRepository.noRootMode = effectiveNoRoot
+    _uiState.update {
+        it.copy(
+            runModePreference = preference,
+            isGuideBypassed = false,
+            isNoRootMode = effectiveNoRoot
+        )
+    }
+}
+
+internal fun MainViewModel.openLsposedManager() {
+    if (!lsposedManager.openManager(context)) {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.mode_guide_lsposed_not_found),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
     }
 }
 

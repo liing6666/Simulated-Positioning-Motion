@@ -448,7 +448,7 @@
 
     <!-- وضع بدون root (موقع محاكاة النظام + مساعدة Shizuku) -->
     <string name="run_mode_title">وضع التشغيل</string>
-    <string name="run_mode_desc">وضع بدون root (موقع محاكاة النظام)</string>
+    <string name="run_mode_desc">إعدادات وضع التشغيل Root / بدون root</string>
     <string name="run_mode_current_title">وضع التشغيل الحالي</string>
     <string name="run_mode_root">Root + LSPosed</string>
     <string name="run_mode_shizuku">بدون root · Shizuku</string>
@@ -496,4 +496,25 @@
     <string name="repo_update_desc">اضغط لفتح مستودع GitHub</string>
     <string name="repo_update_time_format">آخر تحديث: %1$s</string>
     <string name="repo_update_refresh">تحديث</string>
+
+    <!-- صفحة إرشاد الأوضاع الثلاثة / تفضيل وضع التشغيل -->
+    <string name="mode_guide_subtitle">تم اكتشاف Root لكن وحدة LSPosed غير نشطة. اختر إحدى الطرق التالية لبدء محاكاة الموقع:</string>
+    <string name="mode_guide_lsposed_steps">1. افتح مدير LSPosed وفعّل هذه الوحدة في «الوحدات»\n2. حدد التطبيقات المستهدفة في «النطاق»\n3. أعد تشغيل التطبيقات المستهدفة (أو أعد تشغيل الهاتف)\n4. عد إلى هذا التطبيق، وسيدخل وضع Root تلقائيًا عندما تصبح الحالة «نشط»</string>
+    <string name="mode_guide_open_lsposed">فتح مدير LSPosed</string>
+    <string name="mode_guide_lsposed_not_found">لم يتم العثور على مدير LSPosed، يرجى فتحه يدويًا</string>
+    <string name="mode_guide_mock_steps">1. اضغط الزر أدناه لفتح «خيارات المطور»\n2. ابحث عن «اختيار تطبيق محاكاة الموقع»\n3. اختر «LocationSpoofer»\n4. عد إلى هذا التطبيق واضغط «الدخول بهذا الوضع»</string>
+    <string name="mode_guide_shizuku_steps">1. ثبّت Shizuku وشغّل الخدمة عبر تصحيح الشبكة اللاسلكية أو Root\n2. عد إلى هذا التطبيق واضغط «طلب إذن Shizuku» واسمح في النافذة\n3. بعد التصريح سيفعّل التطبيق إذن محاكاة الموقع تلقائيًا ويوقف التطبيقات المستهدفة إجباريًا عند البدء\n4. اضغط «الدخول بهذا الوضع»</string>
+    <string name="mode_guide_enter_noroot">الدخول بهذا الوضع</string>
+    <string name="lsposed_status_title">حالة LSPosed</string>
+    <string name="lsposed_active">نشط</string>
+    <string name="lsposed_inactive">غير نشط</string>
+    <string name="run_mode_root_desc">محاكاة الموقع عبر خطافات نظام LSPosed مع كامل الميزات (الخطوات والبيئة وغيرها).</string>
+    <string name="run_mode_pref_title">اختيار الوضع</string>
+    <string name="run_mode_pref_desc">«تلقائي» يستخدم وضع Root عند تفعيل LSPosed، وإلا وضع بدون root. لا يمكن التبديل أثناء المحاكاة.</string>
+    <string name="run_mode_pref_auto">تلقائي (موصى به)</string>
+    <string name="run_mode_pref_root">وضع Root (LSPosed)</string>
+    <string name="run_mode_pref_noroot">وضع بدون root (محاكاة الموقع)</string>
+    <string name="run_mode_switch_blocked_spoofing">أوقف المحاكاة قبل تبديل الأوضاع</string>
+    <string name="repo_update_version_format">أحدث إصدار: %1$s</string>
+    <string name="app_version_format">الإصدار %1$s</string>
 </resources>

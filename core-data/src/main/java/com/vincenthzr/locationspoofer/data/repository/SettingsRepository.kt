@@ -1,5 +1,6 @@
 package com.vincenthzr.locationspoofer.data.repository
 
+import com.vincenthzr.locationspoofer.data.model.RunModePreference
 import com.vincenthzr.locationspoofer.data.model.SavedLocation
 import com.vincenthzr.locationspoofer.data.model.SavedRoute
 import com.vincenthzr.locationspoofer.utils.SettingsManager
@@ -95,6 +96,10 @@ class SettingsRepository(private val settingsManager: SettingsManager) {
     var noRootMode: Boolean
         get() = settingsManager.noRootMode
         set(value) { settingsManager.noRootMode = value }
+
+    var runModePreference: RunModePreference
+        get() = RunModePreference.fromStored(settingsManager.runModePreference)
+        set(value) { settingsManager.runModePreference = value.name }
 
     fun getAppCoordinateSystems(): Map<String, String> = settingsManager.getAppCoordinateSystems()
 

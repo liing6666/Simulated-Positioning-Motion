@@ -93,6 +93,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean("no_root_mode", false)
         set(value) = prefs.edit().putBoolean("no_root_mode", value).apply()
 
+    /** 运行模式偏好（AUTO / ROOT / NO_ROOT），默认 AUTO */
+    var runModePreference: String
+        get() = prefs.getString("run_mode_preference", "AUTO") ?: "AUTO"
+        set(value) = prefs.edit().putString("run_mode_preference", value).apply()
+
     var isSpoofingActive: Boolean
         get() = prefs.getBoolean("is_spoofing_active", false)
         set(value) = prefs.edit().putBoolean("is_spoofing_active", value).apply()

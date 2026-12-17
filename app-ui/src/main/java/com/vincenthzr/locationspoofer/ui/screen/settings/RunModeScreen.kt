@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vincenthzr.locationspoofer.data.model.AppState
+import com.vincenthzr.locationspoofer.data.model.RunModePreference
 import com.vincenthzr.locationspoofer.ui.R
 import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
 import com.vincenthzr.locationspoofer.ui.theme.AccentGreen
@@ -32,9 +33,11 @@ import com.vincenthzr.locationspoofer.ui.theme.AppColors
 import com.vincenthzr.locationspoofer.ui.theme.noRippleClickable
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
 import com.vincenthzr.locationspoofer.viewmodel.openDeveloperOptions
+import com.vincenthzr.locationspoofer.viewmodel.openLsposedManager
 import com.vincenthzr.locationspoofer.viewmodel.openShizukuManager
 import com.vincenthzr.locationspoofer.viewmodel.refreshRuntimeModeState
 import com.vincenthzr.locationspoofer.viewmodel.requestShizukuPermission
+import com.vincenthzr.locationspoofer.viewmodel.setRunModePreference
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 
 /**
@@ -127,8 +130,11 @@ fun RunModeScreen(
                         )
                         Text(
                             text = stringResource(
-                                if (uiState.isShizukuReady) R.string.run_mode_shizuku_title
-                                else R.string.run_mode_mock_title
+                                when {
+                                    !uiState.isNoRootMode -> R.string.run_mode_root
+                                    uiState.isShizukuReady -> R.string.run_mode_shizuku_title
+                                    else -> R.string.run_mode_mock_title
+                                }
                             ),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
@@ -136,8 +142,11 @@ fun RunModeScreen(
                         )
                         Text(
                             text = stringResource(
-                                if (uiState.isShizukuReady) R.string.run_mode_shizuku_desc
-                                else R.string.run_mode_mock_desc
+                                when {
+                                    !uiState.isNoRootMode -> R.string.run_mode_root_desc
+                                    uiState.isShizukuReady -> R.string.run_mode_shizuku_desc
+                                    else -> R.string.run_mode_mock_desc
+                                }
                             ),
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp,
@@ -146,7 +155,45 @@ fun RunModeScreen(
                     }
                 }
 
-                // 授权状态与入口
+                // 运行模式偏好：自动 / 强制 Root / 强制免root
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 18.dp,
+                    insideMargin = PaddingValues(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.run_mode_pref_title),
+                            fontSize = 13.sp,
+                            color = textSecondary
+                        )
+                        Text(
+                            text = stringResource(R.string.run_mode_pref_desc),
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
+                            color = textSecondary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        RunModePrefRow(
+                            label = stringResource(R.string.run_mode_pref_auto),
+                            selected = uiState.runModePreference == RunModePreference.AUTO,
+                            onClick = { viewModel.setRunModePreference(RunModePreference.AUTO) }
+                        )
+                        RunModePrefRow(
+                            label = stringResource(R.string.run_mode_pref_root),
+                            selected = uiState.runModePreference == RunModePreference.ROOT,
+                            onClick = { viewModel.setRunModePreference(RunModePreference.ROOT) }
+                        )
+                        RunModePrefRow(
+                            label = stringResource(R.string.run_mode_pref_noroot),
+                            selected = uiState.runModePreference == RunModePreference.NO_ROOT,
+                            onClick = { viewModel.setRunModePreference(RunModePreference.NO_ROOT) }
+                        )
+                    }
+                }
+
+                // 授权状态与入口（免root模式）
+                if (uiState.isNoRootMode) {
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
@@ -244,8 +291,54 @@ fun RunModeScreen(
                         }
                     }
                 }
+                } else {
+                    // Root 模式：展示 LSPosed 状态与开启教程
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        insideMargin = PaddingValues(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            RunModeStatusRow(
+                                title = stringResource(R.string.lsposed_status_title),
+                                value = stringResource(
+                                    if (uiState.isLSPosedActive) R.string.lsposed_active
+                                    else R.string.lsposed_inactive
+                                ),
+                                valueColor = if (uiState.isLSPosedActive) AccentGreen else AccentOrange
+                            )
+                            if (!uiState.isLSPosedActive) {
+                                Text(
+                                    text = stringResource(R.string.mode_guide_lsposed_steps),
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp,
+                                    color = textSecondary
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.openLsposedManager() },
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+                            ) {
+                                Text(
+                                    stringResource(R.string.mode_guide_open_lsposed),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TextButton(
+                                onClick = { viewModel.refreshRuntimeModeState() },
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            ) {
+                                Text(stringResource(R.string.run_mode_refresh), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
 
-                // Shizuku 强停目标应用入口
+                // Shizuku 强停目标应用入口（仅免root模式）
+                if (uiState.isNoRootMode) {
                 MiuixCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -308,10 +401,31 @@ fun RunModeScreen(
                         )
                     }
                 }
+                }
 
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun RunModePrefRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .noRippleClickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

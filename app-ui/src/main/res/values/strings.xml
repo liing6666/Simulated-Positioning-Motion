@@ -660,7 +660,7 @@ Error details: %s</string>
 
     <!-- 免root模式（系统模拟位置 + Shizuku 辅助） -->
     <string name="run_mode_title">Run Mode</string>
-    <string name="run_mode_desc">Rootless mode (system mock location)</string>
+    <string name="run_mode_desc">Root / rootless run mode settings</string>
     <string name="run_mode_current_title">Current run mode</string>
     <string name="run_mode_root">Root + LSPosed</string>
     <string name="run_mode_shizuku">Rootless · Shizuku</string>
@@ -708,4 +708,25 @@ Error details: %s</string>
     <string name="repo_update_desc">Tap to open the GitHub repository</string>
     <string name="repo_update_time_format">Last updated: %1$s</string>
     <string name="repo_update_refresh">Refresh</string>
+
+    <!-- 三模式引导页 / 运行模式偏好 -->
+    <string name="mode_guide_subtitle">Root detected but the LSPosed module is not active. Pick one of the modes below to start spoofing:</string>
+    <string name="mode_guide_lsposed_steps">1. Open LSPosed Manager and enable this module under Modules\n2. Select the target apps under Scope\n3. Restart the target apps (or reboot the phone)\n4. Return to this app; root mode starts automatically once the status turns Active</string>
+    <string name="mode_guide_open_lsposed">Open LSPosed Manager</string>
+    <string name="mode_guide_lsposed_not_found">LSPosed Manager not found. Please open it manually.</string>
+    <string name="mode_guide_mock_steps">1. Tap the button below to open Developer options\n2. Find "Select mock location app"\n3. Choose "LocationSpoofer"\n4. Return to this app and tap "Enter in this mode"</string>
+    <string name="mode_guide_shizuku_steps">1. Install Shizuku and start the service via wireless debugging or root\n2. Return to this app, tap "Request Shizuku permission" and allow the prompt\n3. Once authorized, this app grants mock location automatically and force-stops target apps on start\n4. Tap "Enter in this mode"</string>
+    <string name="mode_guide_enter_noroot">Enter in this mode</string>
+    <string name="lsposed_status_title">LSPosed status</string>
+    <string name="lsposed_active">Active</string>
+    <string name="lsposed_inactive">Not active</string>
+    <string name="run_mode_root_desc">Spoofing via LSPosed system hooks with the full feature set (steps, environment, etc.).</string>
+    <string name="run_mode_pref_title">Mode preference</string>
+    <string name="run_mode_pref_desc">Auto uses LSPosed root mode when active; otherwise rootless mock location mode. Switching is blocked while spoofing.</string>
+    <string name="run_mode_pref_auto">Auto (recommended)</string>
+    <string name="run_mode_pref_root">Root mode (LSPosed)</string>
+    <string name="run_mode_pref_noroot">Rootless mode (mock location)</string>
+    <string name="run_mode_switch_blocked_spoofing">Stop spoofing before switching modes</string>
+    <string name="repo_update_version_format">Latest version: %1$s</string>
+    <string name="app_version_format">Version %1$s</string>
 </resources>

@@ -7,6 +7,7 @@ import com.vincenthzr.locationspoofer.data.db.SavedRouteDao
 import com.vincenthzr.locationspoofer.data.db.SavedRouteEntity
 import com.vincenthzr.locationspoofer.data.model.RootSetupTestResult
 import com.vincenthzr.locationspoofer.data.model.RootSolution
+import com.vincenthzr.locationspoofer.data.model.RunModePreference
 import com.vincenthzr.locationspoofer.data.model.RoutePoint
 import com.vincenthzr.locationspoofer.data.state.SpoofingState
 import com.vincenthzr.locationspoofer.utils.ConfigManager
@@ -49,8 +50,18 @@ class LocationRepository(
      */
     suspend fun recoverAfterBoot(context: Context): Boolean {
         val hasRoot = rootManager.checkRootAccess(currentRootSolution())
-        // 持久化运行模式：前台服务重启后据此决定是否驱动系统模拟位置 provider
-        settingsManager.noRootMode = !hasRoot
+        // 持久化运行模式：前台服务重启后据此决定是否驱动系统模拟位置 provider。
+        // AUTO：无 Root → 免root；有 Root 且正在恢复模拟 → 沿用上次实际模式；
+        // 其余情况默认 Root 模式，进入主界面后再由 ViewModel 按 LSPosed 实际绑定状态刷新。
+        settingsManager.noRootMode = when (RunModePreference.fromStored(settingsManager.runModePreference)) {
+            RunModePreference.NO_ROOT -> true
+            RunModePreference.ROOT -> !hasRoot
+            RunModePreference.AUTO -> when {
+                !hasRoot -> true
+                settingsManager.isSpoofingActive -> settingsManager.noRootMode
+                else -> false
+            }
+        }
 
         if (settingsManager.isSpoofingActive) {
             val lastLat = settingsManager.lastSpoofedLat.toDoubleOrNull() ?: 0.0

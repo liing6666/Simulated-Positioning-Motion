@@ -9,6 +9,20 @@ class LSPosedManager {
         return XposedModuleStatus.isModuleActive.value
     }
 
+    /** 尝试打开 LSPosed 管理器（包名 org.lsposed.manager / com.lsposed.manager），未安装时返回 false */
+    fun openManager(context: Context): Boolean {
+        val candidates = listOf("org.lsposed.manager", "com.lsposed.manager")
+        for (pkg in candidates) {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            try {
+                context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        return false
+    }
+
     fun getHookedApps(context: Context): List<AppInfoItem> {
         val scope = XposedModuleStatus.mService?.scope ?: emptyList()
         val pm = context.packageManager

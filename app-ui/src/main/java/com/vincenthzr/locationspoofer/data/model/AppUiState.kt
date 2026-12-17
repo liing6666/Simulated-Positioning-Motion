@@ -76,10 +76,14 @@ data class AppState(
     val currentLanguage: String = "",
     val hasRootAccess: Boolean = false,
     /**
-     * 无 Root 权限时进入免root模式：改用 Android 系统的模拟位置 provider 注入定位。
-     * 有 Root 时保持原有 LSPosed 流程不变。
+     * 当前实际生效的免root模式：改用 Android 系统的模拟位置 provider 注入定位。
+     * 由运行模式偏好 + Root / LSPosed 状态推导（见 RunModePreference.resolveNoRoot）。
      */
     val isNoRootMode: Boolean = false,
+    /** 运行模式偏好：自动 / 强制 Root / 强制免root */
+    val runModePreference: RunModePreference = RunModePreference.AUTO,
+    /** 用户在引导页点了“以此模式进入”，本次会话不再展示引导页并按免root模式运行 */
+    val isGuideBypassed: Boolean = false,
     /** Shizuku 管理器是否已安装 */
     val isShizukuInstalled: Boolean = false,
     /** Shizuku 服务是否已连接（已激活运行） */
@@ -219,4 +223,9 @@ data class AppState(
     /** 免root模式下当前是否由 Shizuku 自动管理模拟位置权限与重启目标应用 */
     val isShizukuReady: Boolean
         get() = isNoRootMode && isShizukuAvailable && isShizukuPermissionGranted
+
+    /** 有 Root 但 LSPosed 未激活、且未按免root模式进入时，展示三模式引导页 */
+    val showModeGuide: Boolean
+        get() = hasRootAccess && !isLSPosedActive && !isGuideBypassed &&
+            runModePreference != RunModePreference.NO_ROOT
 }

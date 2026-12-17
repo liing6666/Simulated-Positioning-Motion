@@ -184,6 +184,14 @@ fun InfoTab(
                         color = MaterialTheme.colorScheme.onBackground
                     )
 
+                    // 当前软件版本号
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.app_version_format, BuildConfig.VERSION_NAME),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.45f)
+                    )
+
                     Spacer(Modifier.height(6.dp))
 
                     // 软件简介介绍
@@ -216,20 +224,21 @@ fun InfoTab(
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Column {
-                        // 免root模式：显示运行模式入口（Root 模式下保持原有设置项不变）
-                        if (uiState.isNoRootMode) {
-                            SettingsEntryRow(
-                                icon = Icons.Rounded.Tune,
-                                tint = AccentGreen,
-                                title = stringResource(R.string.run_mode_title),
-                                previewChip = stringResource(
-                                    if (uiState.isShizukuReady) R.string.run_mode_shizuku
-                                    else R.string.run_mode_mock
-                                ),
-                                onClick = onNavigateToRunMode
-                            )
-                            SettingsEntryDivider()
-                        }
+                        // 运行模式入口：任何模式都能进入查看状态/教程并切换模式偏好
+                        SettingsEntryRow(
+                            icon = Icons.Rounded.Tune,
+                            tint = AccentGreen,
+                            title = stringResource(R.string.run_mode_title),
+                            previewChip = stringResource(
+                                when {
+                                    !uiState.isNoRootMode -> R.string.run_mode_root
+                                    uiState.isShizukuReady -> R.string.run_mode_shizuku
+                                    else -> R.string.run_mode_mock
+                                }
+                            ),
+                            onClick = onNavigateToRunMode
+                        )
+                        SettingsEntryDivider()
                         SettingsEntryRow(
                             icon = Icons.Rounded.Language,
                             tint = AccentBlue,

@@ -660,7 +660,7 @@
 
     <!-- 免root模式（系统模拟位置 + Shizuku 辅助） -->
     <string name="run_mode_title">运行模式</string>
-    <string name="run_mode_desc">免root模式（系统模拟位置）</string>
+    <string name="run_mode_desc">Root / 免root 运行模式设置</string>
     <string name="run_mode_current_title">当前运行模式</string>
     <string name="run_mode_root">Root + LSPosed</string>
     <string name="run_mode_shizuku">免root · Shizuku</string>
@@ -708,4 +708,25 @@
     <string name="repo_update_desc">点击打开 GitHub 仓库</string>
     <string name="repo_update_time_format">最近更新：%1$s</string>
     <string name="repo_update_refresh">刷新</string>
+
+    <!-- 三模式引导页 / 运行模式偏好 -->
+    <string name="mode_guide_subtitle">检测到设备有 Root，但 LSPosed 模块未激活。可任选下面一种方式开启模拟定位：</string>
+    <string name="mode_guide_lsposed_steps">1. 打开 LSPosed 管理器，在「模块」中启用本模块\n2. 在「作用域」中勾选需要模拟定位的目标应用\n3. 重启目标应用（或重启手机）\n4. 返回本应用，状态变为「已激活」后自动进入 Root 模式</string>
+    <string name="mode_guide_open_lsposed">打开 LSPosed 管理器</string>
+    <string name="mode_guide_lsposed_not_found">未找到 LSPosed 管理器，请手动打开</string>
+    <string name="mode_guide_mock_steps">1. 点击下方按钮打开系统「开发者选项」\n2. 找到「选择模拟位置信息应用」\n3. 选择「LocationSpoofer」\n4. 返回本应用，点击「以此模式进入」</string>
+    <string name="mode_guide_shizuku_steps">1. 安装 Shizuku，并通过无线调试或 Root 启动服务\n2. 回到本应用，点击「申请 Shizuku 授权」并在弹窗中允许\n3. 授权后本应用会自动开启模拟位置权限，并在开始模拟时强停目标应用\n4. 点击「以此模式进入」</string>
+    <string name="mode_guide_enter_noroot">以此模式进入</string>
+    <string name="lsposed_status_title">LSPosed 状态</string>
+    <string name="lsposed_active">已激活</string>
+    <string name="lsposed_inactive">未激活</string>
+    <string name="run_mode_root_desc">通过 LSPosed 系统级 Hook 模拟定位，支持计步、环境伪装等全部功能。</string>
+    <string name="run_mode_pref_title">模式选择</string>
+    <string name="run_mode_pref_desc">「自动」在 LSPosed 已激活时使用 Root 模式，否则使用免root模式；模拟进行中不能切换。</string>
+    <string name="run_mode_pref_auto">自动（推荐）</string>
+    <string name="run_mode_pref_root">Root 模式（LSPosed）</string>
+    <string name="run_mode_pref_noroot">免root模式（模拟位置）</string>
+    <string name="run_mode_switch_blocked_spoofing">请先停止模拟后再切换模式</string>
+    <string name="repo_update_version_format">最新版本：%1$s</string>
+    <string name="app_version_format">版本 %1$s</string>
 </resources>

@@ -6,6 +6,7 @@ object RepoInfo {
     const val NAME = "Simulated-Positioning-Motion"
     const val URL = "https://github.com/$OWNER/$NAME"
     const val RAW_MAIN = "https://raw.githubusercontent.com/$OWNER/$NAME/main/"
+    const val RAW_GRADLE_PROPERTIES = RAW_MAIN + "gradle.properties"
     const val JSDELIVR_MAIN = "https://cdn.jsdelivr.net/gh/$OWNER/$NAME@main/"
     const val API = "https://api.github.com/repos/$OWNER/$NAME"
 }

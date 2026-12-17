@@ -11,8 +11,6 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -20,16 +18,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
-import com.vincenthzr.locationspoofer.ui.R
-import com.vincenthzr.locationspoofer.ui.screen.BlockingScreen
 import com.vincenthzr.locationspoofer.ui.screen.InitializingScreen
 import com.vincenthzr.locationspoofer.ui.screen.LanguageSelectionScreen
+import com.vincenthzr.locationspoofer.ui.screen.settings.ModeGuideScreen
 import com.vincenthzr.locationspoofer.ui.theme.AppColorSchemeDark
 import com.vincenthzr.locationspoofer.ui.theme.AppColorSchemeLight
 import com.vincenthzr.locationspoofer.utils.LocaleUtils
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
+import com.vincenthzr.locationspoofer.viewmodel.enterNoRootModeFromGuide
 import com.vincenthzr.locationspoofer.viewmodel.getSavedLanguage
 import com.vincenthzr.locationspoofer.viewmodel.refreshRuntimeModeState
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -231,17 +228,24 @@ fun MainScreen(
     when {
         uiState.isInitializing -> InitializingScreen(isDark)
         !uiState.isLanguageSet -> LanguageSelectionScreen(viewModel)
-        // 有 Root 时保持原流程（Root 但未激活 LSPosed 仍显示阻断页）；
-        // 无 Root 时进入免root模式主界面（系统模拟位置 provider + 可选 Shizuku 辅助）
-        !uiState.hasRootAccess -> com.vincenthzr.locationspoofer.ui.screen.MainScaffoldScreen(
+        // 有 Root 但 LSPosed 未激活：展示三模式引导页（可查看开启教程，也可按免root模式直接进入）
+        uiState.showModeGuide -> ModeGuideScreen(
+            viewModel = viewModel,
+            uiState = uiState,
+            isDark = isDark,
+            onEnterNoRoot = { viewModel.enterNoRootModeFromGuide() }
+        )
+        // 免root模式（无 Root、手动选择免root、或从引导页按免root进入）直接进主界面
+        uiState.isNoRootMode || !uiState.hasRootAccess -> com.vincenthzr.locationspoofer.ui.screen.MainScaffoldScreen(
             viewModel = viewModel,
             uiState = uiState
         )
-        !uiState.isLSPosedActive -> BlockingScreen(
-            icon = Icons.Rounded.Extension,
-            title = stringResource(R.string.lsposed_not_active),
-            message = stringResource(R.string.lsposed_message),
-            isDark = isDark
+        // 兜底：强制 Root 模式但 LSPosed 尚未激活，仍以引导页承接
+        !uiState.isLSPosedActive -> ModeGuideScreen(
+            viewModel = viewModel,
+            uiState = uiState,
+            isDark = isDark,
+            onEnterNoRoot = { viewModel.enterNoRootModeFromGuide() }
         )
         else -> com.vincenthzr.locationspoofer.ui.screen.MainScaffoldScreen(
             viewModel = viewModel,

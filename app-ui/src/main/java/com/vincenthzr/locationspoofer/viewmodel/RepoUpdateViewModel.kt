@@ -25,6 +25,8 @@ data class RepoUpdateUiState(
     val updatedAt: String? = null,
     /** GitHub 返回的原始 ISO 时间 */
     val rawUpdatedAt: String? = null,
+    /** 仓库 main 分支 gradle.properties 中的 APP_VERSION_NAME（最新版本号） */
+    val latestVersion: String? = null,
     val error: String? = null
 )
 
@@ -45,7 +47,7 @@ class RepoUpdateViewModel(@Suppress("unused") private val context: Context) : Vi
     /** 首次进入信息页时拉取一次；已有结果或正在加载时不重复请求 */
     fun refreshIfNeeded() {
         val s = _uiState.value
-        if (s.isLoading || s.updatedAt != null || s.error != null) return
+        if (s.isLoading || (s.updatedAt != null && s.latestVersion != null) || s.error != null) return
         refresh()
     }
 
@@ -59,28 +61,46 @@ class RepoUpdateViewModel(@Suppress("unused") private val context: Context) : Vi
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "LocationSpoofer")
                     .build()
-                client.newCall(request).execute().use { response ->
+                val pushedAt = client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         throw IllegalStateException("HTTP ${response.code}")
                     }
                     val json = JSONObject(response.body?.string() ?: "{}")
-                    val pushedAt = json.optString("pushed_at", "")
+                    json.optString("pushed_at", "")
                         .ifBlank { json.optString("updated_at", "") }
-                    if (pushedAt.isBlank()) throw IllegalStateException("empty response")
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            updatedAt = formatIsoLocal(pushedAt),
-                            rawUpdatedAt = pushedAt,
-                            error = null
-                        )
-                    }
+                }
+                if (pushedAt.isBlank()) throw IllegalStateException("empty response")
+                // 最新版本号：读取仓库 main 分支 gradle.properties 的 APP_VERSION_NAME；
+                // 失败不影响时间显示，保留 null 即可
+                val latestVersion = runCatching { fetchLatestVersion() }.getOrNull()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        updatedAt = formatIsoLocal(pushedAt),
+                        rawUpdatedAt = pushedAt,
+                        latestVersion = latestVersion,
+                        error = null
+                    )
                 }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(isLoading = false, error = e.message ?: e.javaClass.simpleName)
                 }
             }
+        }
+    }
+
+    /** 从仓库 main 分支的 gradle.properties 解析 APP_VERSION_NAME */
+    private fun fetchLatestVersion(): String? {
+        val request = Request.Builder()
+            .url(RepoInfo.RAW_GRADLE_PROPERTIES)
+            .header("User-Agent", "LocationSpoofer")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val text = response.body?.string() ?: return null
+            val match = Regex("^APP_VERSION_NAME\\s*=\\s*(.+)$", RegexOption.MULTILINE).find(text)
+            return match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
         }
     }
 

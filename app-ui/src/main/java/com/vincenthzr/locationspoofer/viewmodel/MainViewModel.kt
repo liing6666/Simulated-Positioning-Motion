@@ -10,6 +10,7 @@ import com.vincenthzr.locationspoofer.data.model.AppState
 import com.vincenthzr.locationspoofer.data.model.AppMapType
 import com.vincenthzr.locationspoofer.data.model.MapEngine
 import com.vincenthzr.locationspoofer.data.model.RootSolution
+import com.vincenthzr.locationspoofer.data.model.RunModePreference
 import com.vincenthzr.locationspoofer.vendor.VendorScheme
 import com.vincenthzr.locationspoofer.utils.GaitTemplate
 import com.vincenthzr.locationspoofer.data.motion.MotionController
@@ -87,6 +88,7 @@ class MainViewModel(
             } catch (e: Exception) {
                 RootSolution.AUTO
             },
+            runModePreference = settingsRepository.runModePreference,
             vendorScheme = VendorScheme.fromId(settingsRepository.getVendorOverride()),
             debugDumpSystemServices = settingsRepository.debugDumpSystemServices,
             realismLevel = settingsRepository.realismLevel,

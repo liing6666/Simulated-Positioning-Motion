@@ -103,6 +103,7 @@ fun RepoUpdateCard(
     val textSecondary = AppColors.textSecondary(isDark)
     val isLoading = repoUpdate?.isLoading == true
     val updatedAt = repoUpdate?.updatedAt
+    val latestVersion = repoUpdate?.latestVersion
     val failed = updatedAt == null && repoUpdate?.error != null
 
     MiuixCard(
@@ -149,6 +150,15 @@ fun RepoUpdateCard(
                     color = if (failed) AccentOrange else textSecondary,
                     fontSize = 12.sp
                 )
+                if (!isLoading && updatedAt != null && latestVersion != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.repo_update_version_format, latestVersion),
+                        color = AccentBlue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
             if (!isLoading) {
                 IconButton(
