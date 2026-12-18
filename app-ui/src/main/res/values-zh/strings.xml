@@ -733,4 +733,6 @@
     <string name="mode_guide_subtitle_noroot">未检测到 Root 权限。请先完成下面任意一种免root模式的授权，通过后才能进入软件：</string>
     <string name="mode_guide_permission_required">尚未获得模拟位置权限：请在开发者选项 → 选择模拟位置信息应用 中选中本应用，或先授权 Shizuku。</string>
     <string name="mode_guide_permission_hint">完成上方授权后才能进入</string>
+    <string name="mode_guide_open_lsposed_short">打开 LSPosed</string>
+    <string name="mode_guide_root_ready">Root 和 LSPosed 已就绪，可点击 Root 卡片的「以此模式进入」，无需授予免root模式权限。</string>
 </resources>

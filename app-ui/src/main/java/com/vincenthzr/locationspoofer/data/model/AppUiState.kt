@@ -235,6 +235,16 @@ data class AppState(
     val isNoRootPermissionReady: Boolean
         get() = isMockLocationAllowed != false || isShizukuAuthorized
 
+    /** 每次更新 Root / 框架状态时，从同一份最新状态计算运行模式，避免异步回调留下旧模式。 */
+    fun synchronizeRuntimeMode(): AppState = copy(
+        isNoRootMode = RunModePreference.resolveNoRoot(
+            preference = runModePreference,
+            hasRoot = hasRootAccess,
+            lsposedActive = isLSPosedActive,
+            bypassedFromGuide = isGuideBypassed
+        )
+    )
+
     /** 有 Root 但 LSPosed 未激活、且未按免root模式进入时，展示三模式引导页 */
     val showModeGuide: Boolean
         get() = hasRootAccess && !isLSPosedActive && !isGuideBypassed &&

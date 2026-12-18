@@ -521,4 +521,6 @@
     <string name="mode_guide_subtitle_noroot">لم يتم اكتشاف Root على هذا الجهاز. أكمل تصريح أحد الأوضاع بدون root أدناه قبل الدخول إلى التطبيق:</string>
     <string name="mode_guide_permission_required">لم يتم منح إذن محاكاة الموقع بعد. اختر هذا التطبيق من خيارات المطور ثم اختيار تطبيق محاكاة الموقع، أو صرّح Shizuku أولًا.</string>
     <string name="mode_guide_permission_hint">أكمل التصريح أعلاه قبل الدخول</string>
+    <string name="mode_guide_open_lsposed_short">فتح LSPosed</string>
+    <string name="mode_guide_root_ready">Root وLSPosed جاهزان. اضغط الدخول بهذا الوضع في بطاقة Root؛ لا تحتاج إلى أذونات الوضع بدون root.</string>
 </resources>

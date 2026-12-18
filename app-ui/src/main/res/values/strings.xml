@@ -733,4 +733,6 @@ Error details: %s</string>
     <string name="mode_guide_subtitle_noroot">No Root detected on this device. Complete authorization for one of the rootless modes below before entering the app:</string>
     <string name="mode_guide_permission_required">Mock location permission is not granted yet. Select this app under Developer options - Select mock location app, or authorize Shizuku first.</string>
     <string name="mode_guide_permission_hint">Complete the authorization above before entering</string>
+    <string name="mode_guide_open_lsposed_short">Open LSPosed</string>
+    <string name="mode_guide_root_ready">Root and LSPosed are ready. Tap Enter in this mode on the Root card; rootless permissions are not required.</string>
 </resources>

@@ -63,21 +63,11 @@ internal fun MainViewModel.initialize() {
         val mockAllowed = com.vincenthzr.locationspoofer.utils.MockLocationSupport.isMockLocationAllowed(appCtx)
 
         _uiState.update {
-            val pref = settingsRepository.runModePreference
-            val effectiveNoRoot = RunModePreference.resolveNoRoot(
-                preference = pref,
-                hasRoot = root,
-                lsposedActive = XposedModuleStatus.isModuleActive.value,
-                bypassedFromGuide = false
-            )
-            if (!settingsRepository.isSpoofingActive) {
-                settingsRepository.noRootMode = effectiveNoRoot
-            }
             it.copy(
                 isInitializing = false,
                 hasRootAccess = root,
-                isNoRootMode = effectiveNoRoot,
-                runModePreference = pref,
+                isLSPosedActive = XposedModuleStatus.isModuleActive.value,
+                runModePreference = settingsRepository.runModePreference,
                 isSpoofingActive = settingsRepository.isSpoofingActive,
                 isShizukuInstalled = shizukuState.installed,
                 isShizukuAvailable = shizukuState.binderAlive,
@@ -90,8 +80,9 @@ internal fun MainViewModel.initialize() {
                 baiduApiKey = settingsRepository.getBaiduApiKey(),
                 googleApiKey = settingsRepository.getGoogleApiKey(),
                 appSha1 = getAppSignatureSHA1()
-            )
+            ).synchronizeRuntimeMode()
         }
+        persistIdleRuntimeMode()
         if (restoredPosition == null) {
             fetchCurrentLocation(context)
         }
@@ -128,25 +119,16 @@ internal fun MainViewModel.initialize() {
     }
 
     viewModelScope.launch {
-        XposedModuleStatus.isModuleActive.collect { active ->
-            val current = _uiState.value
-            val effectiveNoRoot = if (current.isInitializing) current.isNoRootMode
-            else RunModePreference.resolveNoRoot(
-                preference = current.runModePreference,
-                hasRoot = current.hasRootAccess,
-                lsposedActive = active,
-                bypassedFromGuide = current.isGuideBypassed
-            )
-            if (!current.isInitializing && !settingsRepository.isSpoofingActive) {
-                settingsRepository.noRootMode = effectiveNoRoot
+        XposedModuleStatus.isModuleActive.collect {
+            val active = XposedModuleStatus.isModuleActive.value
+            val hookedApps = if (active) lsposedManager.getHookedApps(context) else emptyList()
+            _uiState.update { current ->
+                current.copy(
+                    isLSPosedActive = XposedModuleStatus.isModuleActive.value,
+                    hookedApps = hookedApps
+                ).synchronizeRuntimeMode()
             }
-            _uiState.update {
-                it.copy(
-                    isLSPosedActive = active,
-                    isNoRootMode = if (current.isInitializing) it.isNoRootMode else effectiveNoRoot,
-                    hookedApps = if (active) lsposedManager.getHookedApps(context) else emptyList()
-                )
-            }
+            persistIdleRuntimeMode()
         }
     }
 
@@ -657,10 +639,17 @@ internal fun MainViewModel.removeAppCoordinateSystem(pkg: String) {
     }
 }
 
-// ================================================================ 免root模式（系统模拟位置 + Shizuku）
+// ================================================================ 运行模式（Root + LSPosed / 系统模拟位置 / Shizuku）
+
+private fun MainViewModel.persistIdleRuntimeMode() {
+    val current = _uiState.value
+    if (!current.isInitializing && !settingsRepository.isSpoofingActive) {
+        settingsRepository.noRootMode = current.isNoRootMode
+    }
+}
 
 /**
- * 刷新免root模式相关状态：系统模拟位置权限、Shizuku 安装 / 连接 / 授权情况。
+ * 刷新运行模式状态：同步 LSPosed 激活状态、系统模拟位置权限和 Shizuku 授权情况。
  * 供 MainActivity.onResume（从开发者选项 / Shizuku 管理器返回后）与 Shizuku 状态回调调用。
  */
 fun MainViewModel.refreshRuntimeModeState() {
@@ -673,9 +662,34 @@ fun MainViewModel.refreshRuntimeModeState() {
                 isShizukuInstalled = shizuku.installed,
                 isShizukuAvailable = shizuku.binderAlive,
                 isShizukuPermissionGranted = shizuku.permissionGranted,
-                isMockLocationAllowed = mockAllowed
-            )
+                isMockLocationAllowed = mockAllowed,
+                isLSPosedActive = XposedModuleStatus.isModuleActive.value
+            ).synchronizeRuntimeMode()
         }
+        persistIdleRuntimeMode()
+    }
+}
+
+/** 手动选择 Root 入口：仅在 Root 和 LSPosed 权限均已就绪时放行。 */
+internal fun MainViewModel.enterRootModeFromGuide() {
+    val current = _uiState.value
+    if (!current.hasRootAccess || !XposedModuleStatus.isModuleActive.value) {
+        refreshRuntimeModeState()
+        android.widget.Toast.makeText(context, R.string.lsposed_message, android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    if (settingsRepository.isSpoofingActive && settingsRepository.noRootMode) {
+        android.widget.Toast.makeText(context, R.string.run_mode_switch_blocked_spoofing, android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    settingsRepository.runModePreference = RunModePreference.ROOT
+    settingsRepository.noRootMode = false
+    _uiState.update {
+        it.copy(
+            runModePreference = RunModePreference.ROOT,
+            isLSPosedActive = true,
+            isGuideBypassed = false
+        ).synchronizeRuntimeMode()
     }
 }
 
@@ -734,20 +748,14 @@ internal fun MainViewModel.setRunModePreference(preference: RunModePreference) {
         return
     }
     settingsRepository.runModePreference = preference
-    val effectiveNoRoot = RunModePreference.resolveNoRoot(
-        preference = preference,
-        hasRoot = state.hasRootAccess,
-        lsposedActive = state.isLSPosedActive,
-        bypassedFromGuide = false
-    )
-    settingsRepository.noRootMode = effectiveNoRoot
     _uiState.update {
         it.copy(
             runModePreference = preference,
             isGuideBypassed = false,
-            isNoRootMode = effectiveNoRoot
-        )
+            isLSPosedActive = XposedModuleStatus.isModuleActive.value
+        ).synchronizeRuntimeMode()
     }
+    persistIdleRuntimeMode()
 }
 
 internal fun MainViewModel.openLsposedManager() {

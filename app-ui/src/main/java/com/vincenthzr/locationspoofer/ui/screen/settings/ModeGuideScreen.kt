@@ -30,6 +30,7 @@ import com.vincenthzr.locationspoofer.ui.theme.AccentGreen
 import com.vincenthzr.locationspoofer.ui.theme.AccentOrange
 import com.vincenthzr.locationspoofer.ui.theme.AppColors
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
+import com.vincenthzr.locationspoofer.viewmodel.enterRootModeFromGuide
 import com.vincenthzr.locationspoofer.viewmodel.openDeveloperOptions
 import com.vincenthzr.locationspoofer.viewmodel.openLsposedManager
 import com.vincenthzr.locationspoofer.viewmodel.openShizukuManager
@@ -90,8 +91,11 @@ fun ModeGuideScreen(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = stringResource(
-                        if (uiState.hasRootAccess) R.string.lsposed_not_active
-                        else R.string.mode_guide_title_noroot
+                        when {
+                            uiState.hasRootAccess && uiState.isLSPosedActive -> R.string.run_mode_title
+                            uiState.hasRootAccess -> R.string.lsposed_not_active
+                            else -> R.string.mode_guide_title_noroot
+                        }
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 18.sp,
@@ -100,8 +104,11 @@ fun ModeGuideScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = stringResource(
-                        if (uiState.hasRootAccess) R.string.mode_guide_subtitle
-                        else R.string.mode_guide_subtitle_noroot
+                        when {
+                            uiState.hasRootAccess && uiState.isLSPosedActive -> R.string.mode_guide_root_ready
+                            uiState.hasRootAccess -> R.string.mode_guide_subtitle
+                            else -> R.string.mode_guide_subtitle_noroot
+                        }
                     ),
                     color = textSecondary,
                     fontSize = 13.sp,
@@ -133,7 +140,20 @@ fun ModeGuideScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
                     ) {
                         Text(
-                            text = stringResource(R.string.mode_guide_open_lsposed),
+                            text = stringResource(R.string.mode_guide_open_lsposed_short),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Button(
+                        onClick = { viewModel.enterRootModeFromGuide() },
+                        enabled = uiState.hasRootAccess && uiState.isLSPosedActive,
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mode_guide_enter_noroot),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
